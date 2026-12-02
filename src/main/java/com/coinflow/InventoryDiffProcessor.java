@@ -887,13 +887,29 @@ final class InventoryDiffProcessor
 		Set<Integer> liveOpenIntents = plugin.expireOpenIntents(currentTick);
 		if (!liveOpenIntents.isEmpty())
 		{
-			for (int lostId : rawLosses.keySet())
+			for (Map.Entry<Integer, Integer> lostEntry : rawLosses.entrySet())
 			{
+				int lostId = lostEntry.getKey();
 				int canonicalLost = plugin.itemManager != null ? plugin.itemManager.canonicalize(lostId) : lostId;
 				if (liveOpenIntents.contains(canonicalLost))
 				{
 					context.getOpenIntentIds().add(canonicalLost);
-					plugin.recentOpenIntents.remove(canonicalLost);
+					// Packs keep opening one per tick after the first "Open"
+					// click (feather packs, vial packs, ...) with no further
+					// clicks to mint intents. While the stack lasts, re-arm
+					// the intent so every auto-opened pack expenses; when it
+					// empties the click's intent is spent and consumed.
+					int remaining = plugin.previousInventorySnapshot != null
+						? plugin.previousInventorySnapshot.getItems().getOrDefault(lostId, 0) - lostEntry.getValue()
+						: 0;
+					if (remaining > 0)
+					{
+						plugin.recentOpenIntents.put(canonicalLost, currentTick);
+					}
+					else
+					{
+						plugin.recentOpenIntents.remove(canonicalLost);
+					}
 				}
 			}
 		}

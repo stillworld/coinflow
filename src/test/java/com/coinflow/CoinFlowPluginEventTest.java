@@ -9009,6 +9009,60 @@ public class CoinFlowPluginEventTest
 		Assert.assertEquals(Integer.valueOf(1), plugin.recentlyDroppedOwnedItems.get(casketId));
 	}
 
+	@Test
+	public void openPack_autoOpenChain_expensesEveryPack()
+	{
+		int packId = ItemID.TRAIL_CLUE_EASY_MAP001_CASKET;
+		stubTrackableItem(packId, "Reward casket (easy)", 1_000L);
+
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, packId, 3)));
+
+		// Packs keep opening one per tick after the first click with no
+		// further clicks — each auto-opened pack must expense, not just the
+		// click-armed first one.
+		clickOpen(packId, "Reward casket (easy)", net.runelite.api.MenuAction.CC_OP);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, packId, 2)));
+		Assert.assertTrue("Intent re-armed while the stack lasts",
+			plugin.recentOpenIntents.containsKey(packId));
+
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, packId, 1)));
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV)));
+
+		Assert.assertEquals(3_000L, plugin.session.getTotalExpenses());
+		Assert.assertEquals(-3_000L, plugin.session.getTotalProfit());
+		Assert.assertTrue("Intent consumed once the stack empties",
+			plugin.recentOpenIntents.isEmpty());
+		Assert.assertNull("Opened packs must not enter drop bookkeeping",
+			plugin.recentlyDroppedOwnedItems.get(packId));
+	}
+
+	@Test
+	public void openPack_autoOpenChain_chargesCarriedBasis()
+	{
+		int packId = ItemID.TRAIL_CLUE_EASY_MAP001_CASKET;
+		stubTrackableItem(packId, "Reward casket (easy)", 1_000L);
+
+		plugin.grandExchangeTracker.addBasis(packId, 3, 2_400L);
+
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, packId, 3)));
+
+		clickOpen(packId, "Reward casket (easy)", net.runelite.api.MenuAction.CC_OP);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, packId, 2)));
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, packId, 1)));
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV)));
+
+		Assert.assertEquals(2_400L, plugin.session.getTotalExpenses());
+		Assert.assertEquals(0, plugin.grandExchangeTracker.basisQuantity(packId));
+	}
+
 	// ── Blood essence activation ─────────────────────────────────────────
 
 	@Test
