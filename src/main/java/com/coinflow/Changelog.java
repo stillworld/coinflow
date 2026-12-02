@@ -28,6 +28,9 @@ final class Changelog
 
 	/** Newest release first. */
 	private static final List<Entry> ENTRIES = Collections.unmodifiableList(Arrays.asList(
+		new Entry("1.16.1",
+			"Fixed packs (feather packs, bait packs, etc.) only counting the first one "
+				+ "toward Amount Spent — auto-opening the stack now charges each pack at cost"),
 		new Entry("1.16.0",
 			"Fixed uncharged items (ring of the elements, ring of shadows, soul bearer, "
 				+ "circlet of water, cowbell amulet, pendant of ates, bone staff, eye of ayak) "
