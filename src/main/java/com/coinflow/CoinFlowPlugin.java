@@ -479,7 +479,10 @@ public class CoinFlowPlugin extends Plugin
 	 * "Search" click on an inventory item (packs, caskets, impling jars). A
 	 * loss of that item within the window is the pack being consumed for its
 	 * contents — a supply expense, not a drop. Restricted to CC_OP clicks so
-	 * object actions (STASH units, chests) cannot mint false intents.
+	 * object actions (STASH units, chests) cannot mint false intents. A
+	 * matched loss re-arms the intent while the stack still holds the item:
+	 * packs auto-open one per tick after the first click, so the window rolls
+	 * forward with each opened pack and lapses once the stack empties.
 	 */
 	final Map<Integer, Integer> recentOpenIntents = new HashMap<>();
 	static final int OPEN_INTENT_WINDOW_TICKS = 3;
