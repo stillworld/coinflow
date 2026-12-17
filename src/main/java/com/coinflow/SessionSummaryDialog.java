@@ -718,6 +718,10 @@ public class SessionSummaryDialog extends JDialog
 	private static int[] sharePercentages(List<ActivityTimeline.Aggregate> rows, long totalMillis)
 	{
 		int[] shares = new int[rows.size()];
+		if (rows.isEmpty())
+		{
+			return shares;
+		}
 		double[] remainders = new double[rows.size()];
 		int allocated = 0;
 		for (int i = 0; i < rows.size(); i++)
