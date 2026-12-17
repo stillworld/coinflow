@@ -42,7 +42,7 @@ import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.QuantityFormatter;
 
 /**
- * Modal dialog presenting the "Executive Summary" Dashboard and Bankstanding Audit
+ * Modeless dialog presenting the "Executive Summary" Dashboard and Bankstanding Audit
  * when finishing or reviewing an active Coin Flow session.
  */
 public class SessionSummaryDialog extends JDialog
