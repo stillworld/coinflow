@@ -1034,6 +1034,51 @@ public class CoinFlowPluginEventTest
 	}
 
 	@Test
+	public void gravestoneClaim_feePaidFromCoinStack_notDoubleBooked()
+	{
+		// Live bug: Death took the 25k reclaim fee out of the returned coin
+		// stack — the unreversed coin residual already held the fee inside
+		// the Death row, then the deferred chat fee booked it a second time.
+		int whipId = 4151;
+		int coinsId = net.runelite.api.gameval.ItemID.COINS;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1, coinsId, 280_856);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+		Assert.assertEquals(1_500_000L + 280_856L, plugin.session.getTotalExpenses());
+
+		// Direct gravestone claim: whip and 255,856 coins return — the fee
+		// came out of the coin stack, so 25,000 stays unreversed.
+		when(client.getTickCount()).thenReturn(200);
+		plugin.onChatMessage(new ChatMessage(null, net.runelite.api.ChatMessageType.GAMEMESSAGE,
+			"", "You successfully retrieved everything from your gravestone.", "", 0));
+		ItemContainer reclaimedInv = mockContainer(InventoryID.INV, whipId, 1, coinsId, 255_856);
+		stubLiveContainers(reclaimedInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, reclaimedInv));
+
+		Assert.assertEquals("unreversed coin residual is the reclaim fee",
+			25_000L, plugin.session.getTotalExpenses());
+		Assert.assertEquals("reclaimed items were not counted as loot", 0L, plugin.session.getGrossProfit());
+
+		// The deferred chat fee must consume the residual, not book again.
+		plugin.onChatMessage(new ChatMessage(null, net.runelite.api.ChatMessageType.GAMEMESSAGE,
+			"", "Death charges you 25,000 x Coins.", "", 0));
+		when(client.getTickCount()).thenReturn(210);
+		plugin.onGameTick(new GameTick());
+
+		Assert.assertEquals("stack-paid fee is not booked twice",
+			25_000L, plugin.session.getTotalExpenses());
+		Assert.assertEquals(0, plugin.deathTracker.ledgerQuantity(coinsId));
+	}
+
+	@Test
 	public void wildernessPickup_withTakeClick_reversesDeathRow()
 	{
 		int whipId = 4151;

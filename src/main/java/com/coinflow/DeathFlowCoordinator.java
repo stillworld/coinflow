@@ -266,6 +266,9 @@ final class DeathFlowCoordinator
 	/**
 	 * Adds a reclaim fee to the aggregated "Death" expense row. Skipped when
 	 * spent tracking is off — a fee-only row has no matching loss to justify.
+	 * A fee taken from the reclaimed coin stack already sits in the row as
+	 * an unreversed coin residual, so that portion is consumed rather than
+	 * booked a second time.
 	 */
 	void applyDeathReclaimFee(long fee)
 	{
@@ -273,13 +276,20 @@ final class DeathFlowCoordinator
 		{
 			return;
 		}
+		long covered = plugin.deathTracker.consumeCoinResidual(fee);
+		long charge = fee - covered;
+		if (charge <= 0)
+		{
+			log.debug("Death reclaim fee: {} gp covered by unrecovered coins", fee);
+			return;
+		}
 		Map<Integer, CoinFlowSession.TrackedItem> expenses = new HashMap<>();
 		expenses.put(DeathTracker.DEATH_ROW_ID,
-			new CoinFlowSession.TrackedItem(DeathTracker.DEATH_ROW_ID, DeathTracker.DEATH_ROW_NAME, fee, 1L)
+			new CoinFlowSession.TrackedItem(DeathTracker.DEATH_ROW_ID, DeathTracker.DEATH_ROW_NAME, charge, 1L)
 				.withProvenance(CoinFlowSession.TrackedItem.Reason.SYNTHETIC,
 					CoinFlowSession.TrackedItem.PriceBasis.FIXED));
 		plugin.session = plugin.session.withGainsLossesAndExpenses(Collections.emptyMap(), Collections.emptyMap(), expenses);
-		log.debug("Death reclaim fee: {} gp", fee);
+		log.debug("Death reclaim fee: {} gp ({} covered by unrecovered coins)", charge, covered);
 	}
 
 	/**

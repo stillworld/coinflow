@@ -372,6 +372,28 @@ public class DeathTracker
 		return lot != null ? lot.quantity : 0;
 	}
 
+	/**
+	 * Removes up to {@code max} unreversed coins from the recovery ledger.
+	 * A reclaim fee taken out of the returned coin stack surfaces as exactly
+	 * this residual — consuming it lets an explicit fee booking recognize the
+	 * overlap instead of charging the same coins twice.
+	 */
+	int consumeCoinResidual(long max)
+	{
+		DeathLot lot = ledger.get(ItemID.COINS);
+		if (lot == null || max <= 0)
+		{
+			return 0;
+		}
+		int taken = (int) Math.min(max, (long) lot.quantity);
+		lot.quantity -= taken;
+		if (lot.quantity <= 0)
+		{
+			ledger.remove(ItemID.COINS);
+		}
+		return taken;
+	}
+
 	// ── Recovery: reclaim interfaces ───────────────────────────────────
 
 	/**
