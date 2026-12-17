@@ -6,6 +6,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Test;
@@ -36,7 +38,9 @@ public class SessionSummaryDialogTest
 		session = session.tick(5, true);
 
 		AtomicBoolean resetCalled = new AtomicBoolean(false);
-		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session, () -> resetCalled.set(true));
+		SessionSummaryDialog.SummaryInput input = new SessionSummaryDialog.SummaryInput();
+		input.onFinishAndReset = () -> resetCalled.set(true);
+		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session, input);
 
 		Assert.assertNotNull(dialog);
 		Assert.assertEquals("Coin Flow — Session Summary", dialog.getTitle());
@@ -49,7 +53,8 @@ public class SessionSummaryDialogTest
 		assumeHeaded();
 		CoinFlowSession emptySession = CoinFlowSession.createNew();
 
-		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, emptySession, () -> {});
+		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, emptySession,
+			new SessionSummaryDialog.SummaryInput());
 		Assert.assertNotNull(dialog);
 		dialog.dispose();
 	}
@@ -65,7 +70,8 @@ public class SessionSummaryDialogTest
 		// Net loss: 0 gains, 100k expenses
 		CoinFlowSession session = CoinFlowSession.createNew().withExpenses(expenses);
 
-		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session, () -> {});
+		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session,
+			new SessionSummaryDialog.SummaryInput());
 		Assert.assertNotNull(dialog);
 		dialog.dispose();
 	}
@@ -80,7 +86,8 @@ public class SessionSummaryDialogTest
 
 		CoinFlowSession session = CoinFlowSession.createNew().withGains(gains);
 
-		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session, () -> {});
+		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session,
+			new SessionSummaryDialog.SummaryInput());
 		Assert.assertNotNull(dialog);
 		dialog.dispose();
 	}
@@ -90,8 +97,10 @@ public class SessionSummaryDialogTest
 	{
 		CoinFlowSession session = CoinFlowSession.createNew();
 		// In headless test environments, showDialog safely no-ops without throwing HeadlessException
-		SessionSummaryDialog.showDialog(null, session, () -> {});
-		SessionSummaryDialog.showDialog(null, session, false, () -> {});
+		SessionSummaryDialog.showDialog(null, session, new SessionSummaryDialog.SummaryInput());
+		SessionSummaryDialog.SummaryInput grossOnly = new SessionSummaryDialog.SummaryInput();
+		grossOnly.trackSpent = false;
+		SessionSummaryDialog.showDialog(null, session, grossOnly);
 	}
 
 	@Test
@@ -108,7 +117,9 @@ public class SessionSummaryDialogTest
 		CoinFlowSession session = CoinFlowSession.createNew()
 			.withGainsAndExpenses(gains, expenses);
 
-		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session, false, () -> {});
+		SessionSummaryDialog.SummaryInput input = new SessionSummaryDialog.SummaryInput();
+		input.trackSpent = false;
+		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session, input);
 		Assert.assertNotNull(dialog);
 		dialog.dispose();
 	}
@@ -133,8 +144,9 @@ public class SessionSummaryDialogTest
 			timeline.onTick(ActivityTimeline.ActivityClass.BANKING, tick, tick, 38_000L, 0);
 		}
 
-		SessionSummaryDialog dialog = new SessionSummaryDialog(
-			(java.awt.Frame) null, session, true, timeline, false, () -> {});
+		SessionSummaryDialog.SummaryInput input = new SessionSummaryDialog.SummaryInput();
+		input.timeline = timeline;
+		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session, input);
 		Assert.assertNotNull(dialog);
 		dialog.dispose();
 	}
@@ -144,10 +156,47 @@ public class SessionSummaryDialogTest
 	{
 		assumeHeaded();
 		CoinFlowSession session = CoinFlowSession.createNew();
-		SessionSummaryDialog dialog = new SessionSummaryDialog(
-			(java.awt.Frame) null, session, true, null, false, () -> {});
+		SessionSummaryDialog dialog = new SessionSummaryDialog((java.awt.Frame) null, session,
+			new SessionSummaryDialog.SummaryInput());
 		Assert.assertNotNull(dialog);
 		dialog.dispose();
+	}
+
+	@Test
+	public void openSessionSummary_dedupesWhileOpen_andClearsOnClose()
+	{
+		CoinFlowPlugin plugin = org.mockito.Mockito.mock(CoinFlowPlugin.class);
+		CoinFlowConfig config = org.mockito.Mockito.mock(CoinFlowConfig.class);
+		net.runelite.client.config.ConfigManager configManager = org.mockito.Mockito.mock(net.runelite.client.config.ConfigManager.class);
+		net.runelite.client.game.ItemManager itemManager = org.mockito.Mockito.mock(net.runelite.client.game.ItemManager.class);
+
+		org.mockito.Mockito.when(config.trackSpent()).thenReturn(true);
+
+		CoinFlowSession session = CoinFlowSession.createNew()
+			.withGains(Collections.singletonMap(1, new CoinFlowSession.TrackedItem(1, "Coal", 10, 200L)));
+		org.mockito.Mockito.when(plugin.getSession()).thenReturn(session);
+		plugin.session = session;
+
+		AtomicInteger shows = new AtomicInteger(0);
+		AtomicReference<SessionSummaryDialog.SummaryInput> captured = new AtomicReference<>();
+		CoinFlowPanel panel = new CoinFlowPanel(plugin, config, configManager, itemManager)
+		{
+			@Override
+			void showSessionSummary(CoinFlowSession s, SessionSummaryDialog.SummaryInput input)
+			{
+				shows.incrementAndGet();
+				captured.set(input);
+			}
+		};
+		panel.init();
+
+		panel.openSessionSummary(session);
+		panel.openSessionSummary(session);
+		Assert.assertEquals("Second open should be deduped while the summary is open", 1, shows.get());
+
+		captured.get().onClosed.run();
+		panel.openSessionSummary(session);
+		Assert.assertEquals("Open should be possible again after the dialog closes", 2, shows.get());
 	}
 
 	@Test

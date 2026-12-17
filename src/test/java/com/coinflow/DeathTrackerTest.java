@@ -236,6 +236,35 @@ public class DeathTrackerTest
 	}
 
 	@Test
+	public void consumeCoinResidual_coversStackPaidFee()
+	{
+		// Gravestone claim: 280,856 coins lost, 255,856 returned — the 25,000
+		// reclaim fee came out of the stack and stays as a coin residual.
+		tracker.recordLost(map(ItemID.COINS, 280_856, 4151, 1),
+			prices(ItemID.COINS, 1L, 4151, 1_500_000L));
+		tracker.recover(map(ItemID.COINS, 255_856, 4151, 1));
+
+		Assert.assertEquals(25_000, tracker.ledgerQuantity(ItemID.COINS));
+		Assert.assertEquals(25_000, tracker.consumeCoinResidual(25_000));
+		Assert.assertEquals("residual consumed by the fee", 0,
+			tracker.ledgerQuantity(ItemID.COINS));
+		Assert.assertEquals("a second fee can't reuse the same residual", 0,
+			tracker.consumeCoinResidual(25_000));
+	}
+
+	@Test
+	public void consumeCoinResidual_capsAtAvailable()
+	{
+		tracker.recordLost(map(ItemID.COINS, 10_000), prices(ItemID.COINS, 1L));
+
+		Assert.assertEquals("takes at most the ledger remainder", 10_000,
+			tracker.consumeCoinResidual(25_000));
+		Assert.assertEquals(0, tracker.ledgerQuantity(ItemID.COINS));
+		Assert.assertEquals(0, tracker.consumeCoinResidual(1));
+		Assert.assertEquals(0, tracker.consumeCoinResidual(-5));
+	}
+
+	@Test
 	public void settleRetrieval_officeComputesFivePercentBankPaid()
 	{
 		// Reclaim paid from the bank: no inventory coin movement at all
