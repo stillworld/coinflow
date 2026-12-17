@@ -14,6 +14,7 @@ import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -203,7 +204,7 @@ public class SessionSummaryDialog extends JDialog
 		content.add(Box.createVerticalStrut(14));
 
 		// 3b. Per-activity breakdown (only when the timeline recorded segments)
-		JPanel activityPanel = createActivityBreakdownPanel(aggregates, trackSpent, includeAfk, totalTime);
+		JPanel activityPanel = createActivityBreakdownPanel(aggregates, trackSpent, includeAfk);
 		if (activityPanel != null)
 		{
 			content.add(stretchX(activityPanel));
@@ -222,22 +223,24 @@ public class SessionSummaryDialog extends JDialog
 		content.add(stretchX(createFooterPanel(input.onFinishAndReset)));
 
 		JScrollPane scrollPane = new JScrollPane(content,
-			JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+			JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
 		scrollPane.setBorder(null);
 		scrollPane.getViewport().setBackground(ColorScheme.DARK_GRAY_COLOR);
 		scrollPane.getVerticalScrollBar().setUnitIncrement(16);
 		add(scrollPane, BorderLayout.CENTER);
 
+		// Open at the content's preferred width so no row clips — the viewport
+		// needs room for the widest label plus a possible vertical scrollbar.
 		pack();
-		setMinimumSize(new Dimension(480, 360));
+		Dimension pref = content.getPreferredSize();
+		int openWidth = pref.width + scrollPane.getVerticalScrollBar().getPreferredSize().width
+			+ getInsets().left + getInsets().right + 4;
+		int openHeight = pref.height + getInsets().top + getInsets().bottom + 4;
 		Rectangle bounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-		Dimension size = getSize();
-		int maxWidth = (int) (bounds.width * 0.9);
-		int maxHeight = (int) (bounds.height * 0.85);
-		if (size.width > maxWidth || size.height > maxHeight)
-		{
-			setSize(Math.min(size.width, maxWidth), Math.min(size.height, maxHeight));
-		}
+		openWidth = (int) Math.min(openWidth, bounds.width * 0.9);
+		openHeight = (int) Math.min(openHeight, bounds.height * 0.85);
+		setSize(openWidth, openHeight);
+		setMinimumSize(new Dimension(480, 360));
 		setLocationRelativeTo(getOwner());
 	}
 
@@ -475,7 +478,9 @@ public class SessionSummaryDialog extends JDialog
 		ItemManager itemManager)
 	{
 		JPanel card = createCardPanel();
-		card.setLayout(new GridLayout(1, 2, 20, 0));
+		// X_AXIS so each column keeps its natural width — a GridLayout 50/50
+		// split clips the longer column even when the card has room.
+		card.setLayout(new BoxLayout(card, BoxLayout.X_AXIS));
 
 		// Top Revenue Items
 		JPanel revPanel = new JPanel();
@@ -579,7 +584,9 @@ public class SessionSummaryDialog extends JDialog
 		}
 
 		card.add(revPanel);
+		card.add(Box.createHorizontalStrut(20));
 		card.add(expPanel);
+		card.add(Box.createHorizontalGlue());
 		return card;
 	}
 
@@ -589,7 +596,7 @@ public class SessionSummaryDialog extends JDialog
 	 * timeline has no usable segments so the dialog layout is unchanged.
 	 */
 	private JPanel createActivityBreakdownPanel(List<ActivityTimeline.Aggregate> aggregates,
-		boolean trackSpent, boolean includeAfk, Duration totalTime)
+		boolean trackSpent, boolean includeAfk)
 	{
 		// Same "empty Other" rule as the panel: a zero-net bootstrap row is noise
 		List<ActivityTimeline.Aggregate> rows = new ArrayList<>();
@@ -605,7 +612,10 @@ public class SessionSummaryDialog extends JDialog
 		{
 			return null;
 		}
-		long totalMillis = Math.max(1, totalTime.toMillis());
+		// Shares are normalized over the displayed rows — hidden rows would
+		// otherwise leave the visible percentages summing under 100%.
+		long rowsMillis = Math.max(1, rows.stream().mapToLong(a -> a.totalTime.toMillis()).sum());
+		int[] sharePcts = sharePercentages(rows, rowsMillis);
 
 		JPanel card = createCardPanel();
 		card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
@@ -617,16 +627,17 @@ public class SessionSummaryDialog extends JDialog
 		card.add(sectionTitle);
 		card.add(Box.createVerticalStrut(8));
 
-		for (ActivityTimeline.Aggregate agg : rows)
+		for (int i = 0; i < rows.size(); i++)
 		{
-			JPanel row = new JPanel(new GridLayout(1, 2, 8, 0));
+			ActivityTimeline.Aggregate agg = rows.get(i);
+			JPanel row = new JPanel(new BorderLayout(8, 0));
 			row.setOpaque(false);
 
-			int sharePct = (int) Math.min(100, (agg.totalTime.toMillis() * 100) / totalMillis);
+			int sharePct = sharePcts[i];
 			JLabel left = new JLabel(agg.label);
 			left.setFont(FontManager.getRunescapeSmallFont());
 			left.setForeground(Color.WHITE);
-			row.add(left);
+			row.add(left, BorderLayout.WEST);
 
 			StringBuilder right = new StringBuilder();
 			long net = agg.net();
@@ -665,7 +676,7 @@ public class SessionSummaryDialog extends JDialog
 			rightLabel.setFont(FontManager.getRunescapeSmallFont());
 			rightLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 			rightLabel.setToolTipText(tip);
-			row.add(rightLabel);
+			row.add(rightLabel, BorderLayout.EAST);
 
 			card.add(stretchX(row));
 		}
@@ -684,6 +695,10 @@ public class SessionSummaryDialog extends JDialog
 		{
 			return;
 		}
+		// Reserve icon space now so preferred-size (and the window's open
+		// width) already accounts for it — the real sprite arrives async and
+		// would otherwise grow the label after layout, clipping its tail.
+		label.setIcon(new ImageIcon(new BufferedImage(ITEM_ICON_SIZE, ITEM_ICON_SIZE, BufferedImage.TYPE_INT_ARGB)));
 		boolean gpRow = CoinFlowSession.isSyntheticRowId(item.getItemId());
 		AsyncBufferedImage image = gpRow
 			? itemManager.getImage(item.getItemId())
@@ -693,6 +708,39 @@ public class SessionSummaryDialog extends JDialog
 			image.onLoaded(() -> SwingUtilities.invokeLater(() ->
 				label.setIcon(new ImageIcon(ImageUtil.resizeImage(image, ITEM_ICON_SIZE, ITEM_ICON_SIZE)))));
 		}
+	}
+
+	/**
+	 * Largest-remainder allocation: floor each row's exact percentage, then
+	 * hand the leftover points to the rows with the biggest fractional parts,
+	 * so the returned shares always sum to exactly 100.
+	 */
+	private static int[] sharePercentages(List<ActivityTimeline.Aggregate> rows, long totalMillis)
+	{
+		int[] shares = new int[rows.size()];
+		double[] remainders = new double[rows.size()];
+		int allocated = 0;
+		for (int i = 0; i < rows.size(); i++)
+		{
+			double exact = rows.get(i).totalTime.toMillis() * 100.0 / totalMillis;
+			shares[i] = (int) exact;
+			remainders[i] = exact - shares[i];
+			allocated += shares[i];
+		}
+		for (int leftover = 100 - allocated; leftover > 0; leftover--)
+		{
+			int best = 0;
+			for (int i = 1; i < rows.size(); i++)
+			{
+				if (remainders[i] > remainders[best])
+				{
+					best = i;
+				}
+			}
+			remainders[best] = 0;
+			shares[best]++;
+		}
+		return shares;
 	}
 
 	/** Banking/AFK rows never show a rate, and rows under {@link ActivityTimeline#MIN_RATE_SECONDS} extrapolate to noise. */
@@ -707,7 +755,7 @@ public class SessionSummaryDialog extends JDialog
 	private static String activityTooltip(ActivityTimeline.Aggregate agg, boolean includeAfk, int sharePct, long net)
 	{
 		StringBuilder sb = new StringBuilder("<html><b>").append(agg.label).append("</b>");
-		sb.append("<br>Time: ").append(formatDuration(agg.totalTime)).append(" (").append(sharePct).append("% of session)");
+		sb.append("<br>Time: ").append(formatDuration(agg.totalTime)).append(" (").append(sharePct).append("% of tracked time)");
 		if (agg.activeTime.getSeconds() < agg.totalTime.getSeconds())
 		{
 			sb.append(" · ").append(formatDuration(agg.activeTime)).append(" active");
