@@ -188,6 +188,10 @@ public class CoinFlowPanel extends PluginPanel
 
 	private boolean initialized = false;
 	private boolean promptOpen = false;
+	// Read/written from both the EDT (panel buttons, onClosed) and the client
+	// thread (overlay menu clicks) — volatile for cross-thread visibility.
+	private volatile boolean summaryOpen = false;
+	private volatile SessionSummaryDialog summaryDialog = null;
 
 	public void init()
 	{
@@ -1227,11 +1231,6 @@ public class CoinFlowPanel extends PluginPanel
 		return row;
 	}
 
-	/**
-	 * Segments shorter than this show no gp/hr: a 1-minute bank trip
-	 * extrapolates to absurd hourly rates that read as noise.
-	 */
-	private static final long MIN_RATE_SECONDS = 120;
 	private static final int KIND_STRIPE_WIDTH = 3;
 	private static final int ACTIVITY_ICON_SIZE = 16;
 	private static final int SHARE_BAR_ALPHA = 34;
@@ -1307,7 +1306,7 @@ public class CoinFlowPanel extends PluginPanel
 	{
 		return stats.kind != ActivityTimeline.Kind.BANKING && stats.kind != ActivityTimeline.Kind.AFK
 			&& stats.kind != ActivityTimeline.Kind.CORRECTION
-			&& stats.totalTime.getSeconds() >= MIN_RATE_SECONDS;
+			&& stats.totalTime.getSeconds() >= ActivityTimeline.MIN_RATE_SECONDS;
 	}
 
 	private static String formatSegmentNet(long net)
@@ -2244,8 +2243,56 @@ public class CoinFlowPanel extends PluginPanel
 
 	void openSessionSummary(CoinFlowSession session)
 	{
-		SessionSummaryDialog.showDialog(this, session, config != null && config.trackSpent(),
-			plugin.activityTimeline, config != null && config.includeAfkTime(), () -> plugin.resetSession());
+		if (summaryOpen)
+		{
+			// Already open — bring it back to the front instead of doing
+			// nothing, since a modeless dialog can end up behind the client.
+			SessionSummaryDialog open = summaryDialog;
+			if (open != null)
+			{
+				SwingUtilities.invokeLater(() ->
+				{
+					open.setVisible(true);
+					open.toFront();
+				});
+			}
+			return;
+		}
+		summaryOpen = true;
+
+		SessionSummaryDialog.SummaryInput input = new SessionSummaryDialog.SummaryInput();
+		input.trackSpent = config != null && config.trackSpent();
+		input.timeline = plugin.activityTimeline;
+		input.includeAfk = config != null && config.includeAfkTime();
+		input.onFinishAndReset = () -> plugin.resetSession();
+		input.itemManager = itemManager;
+		input.onOpened = d -> summaryDialog = d;
+		input.onClosed = () ->
+		{
+			summaryOpen = false;
+			summaryDialog = null;
+		};
+
+		long goalAmount = CoinFlowSession.parseGoalAmount(config != null ? config.goalAmount() : null);
+		if (goalAmount > 0)
+		{
+			input.goalAmount = goalAmount;
+			input.goalName = CoinFlowSession.cleanGoalName(config.goalName());
+			input.goalTotal = plugin.goalDisplayTotal();
+			input.goalTrackedSeconds = plugin.goalDisplaySeconds();
+		}
+
+		showSessionSummary(session, input);
+	}
+
+	/**
+	 * Displays the summary dialog. Extracted so tests can intercept the actual
+	 * Swing call — {@link SessionSummaryDialog#showDialog} no-ops headless, so
+	 * in tests this method is the only observable effect of a successful open.
+	 */
+	void showSessionSummary(CoinFlowSession session, SessionSummaryDialog.SummaryInput input)
+	{
+		SessionSummaryDialog.showDialog(this, session, input);
 	}
 
 	private void buildGoalSetupSubpanel()

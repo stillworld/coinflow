@@ -211,6 +211,12 @@ final class ActivityTimeline
 	private static final int CONFIRM_TICKS = 20;
 	private static final int QUICK_CONFIRM_TICKS = 5;
 	/**
+	 * Segments shorter than this show no gp/hr: a 1-minute bank trip
+	 * extrapolates to absurd hourly rates that read as noise. Shared by the
+	 * panel's activity rows and the session summary dialog.
+	 */
+	static final long MIN_RATE_SECONDS = 120;
+	/**
 	 * A gap segment (bank trip, AFK, unclassified) this short or shorter folds
 	 * back into the surrounding run when the same activity resumes — a bank
 	 * stop in the middle of a grind is part of the trip, not a new activity.
