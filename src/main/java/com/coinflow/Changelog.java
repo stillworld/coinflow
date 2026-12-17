@@ -28,6 +28,12 @@ final class Changelog
 
 	/** Newest release first. */
 	private static final List<Entry> ENTRIES = Collections.unmodifiableList(Arrays.asList(
+		new Entry("1.17.0",
+			"Fixed death reclaim fees counting twice when the fee was paid out of "
+				+ "the gravestone's own coin stack",
+			"Polished the session summary \u2014 item icons in the revenue/cost rows, "
+				+ "activity shares now always add up to 100%, and re-opening it brings "
+				+ "the existing window forward instead of doing nothing"),
 		new Entry("1.16.1",
 			"Fixed packs (feather packs, bait packs, etc.) only counting the first one "
 				+ "toward Amount Spent — auto-opening the stack now charges each pack at cost"),
