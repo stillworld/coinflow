@@ -142,7 +142,7 @@ After completing a task, do not declare it done. Instead:
 This plugin is published as an external hub plugin: `runelite/plugin-hub` holds a manifest (`plugins/coinflow`) that points at a commit in this repo. A release = merge the feature, bump the version, move the manifest pointer, PR the hub.
 
 1. **Merge the feature PR** to `main`; pull local `main` to the merge commit.
-2. **Bump `version=`** in `runelite-plugin.properties` (semver; features → minor), commit directly to `main`, push. A version bump is a docs-scale change — it does not need its own PR.
+2. **Bump `version=`** in `runelite-plugin.properties` **and `FALLBACK_VERSION` in `Version.java`** (same string — it's the rendered version when the properties resource is unreadable), add the `Changelog.ENTRIES` entry, commit directly to `main`, push. Semver; features → minor. A version bump is a docs-scale change — it does not need its own PR.
 3. **Sync the fork**: `stillworld/plugin-hub` `master` must be fast-forwarded to `runelite/plugin-hub` `master`.
 4. **Branch the fork** (e.g. `coinflow-<version>`), update `plugins/coinflow`:
    ```
