@@ -1,19 +1,25 @@
 package com.coinflow;
 
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Accessor for the Coin Flow plugin version. The version is read from
- * {@code runelite-plugin.properties} on the classpath — the single source
- * of truth bumped at release time; the hardcoded constant is only a
- * fallback for environments where the resource is absent.
+ * Accessor for the Coin Flow plugin version. Dev/test builds read
+ * {@code runelite-plugin.properties} off the classpath (copied in by
+ * {@code processResources}); shipped jars get it from
+ * {@code runelite_plugin.json}, the descriptor the hub injects into every
+ * packaged plugin. The hardcoded constant is a last-resort fallback for
+ * environments where neither resource is present.
  */
 @Slf4j
 public class Version
 {
 	private static final String FALLBACK_VERSION = "1.17.0";
+	private static final Pattern HUB_VERSION_FIELD = Pattern.compile("\"version\"\\s*:\\s*\"([^\"]+)\"");
 	private static final String VERSION = loadVersion();
 
 	private Version()
@@ -21,6 +27,16 @@ public class Version
 	}
 
 	private static String loadVersion()
+	{
+		String version = readPropertiesVersion();
+		if (version == null)
+		{
+			version = readHubManifestVersion();
+		}
+		return version != null ? version : FALLBACK_VERSION;
+	}
+
+	private static String readPropertiesVersion()
 	{
 		try (InputStream in = Version.class.getResourceAsStream("/runelite-plugin.properties"))
 		{
@@ -37,9 +53,36 @@ public class Version
 		}
 		catch (Exception e)
 		{
-			log.debug("Could not read runelite-plugin.properties; using fallback version", e);
+			log.debug("Could not read runelite-plugin.properties; trying runelite_plugin.json", e);
 		}
-		return FALLBACK_VERSION;
+		return null;
+	}
+
+	/**
+	 * Reads {@code version} out of {@code /runelite_plugin.json}, which the
+	 * plugin hub generates from the root properties file and embeds in the
+	 * shipped jar. Flat hub-controlled JSON — a field match is sufficient
+	 * (a static class cannot use the injected Gson anyway).
+	 */
+	private static String readHubManifestVersion()
+	{
+		try (InputStream in = Version.class.getResourceAsStream("/runelite_plugin.json"))
+		{
+			if (in != null)
+			{
+				String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+				Matcher m = HUB_VERSION_FIELD.matcher(json);
+				if (m.find() && !m.group(1).trim().isEmpty())
+				{
+					return m.group(1).trim();
+				}
+			}
+		}
+		catch (Exception e)
+		{
+			log.debug("Could not read runelite_plugin.json; using fallback version", e);
+		}
+		return null;
 	}
 
 	/**

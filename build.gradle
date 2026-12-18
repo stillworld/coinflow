@@ -36,8 +36,9 @@ tasks.withType(JavaCompile).configureEach {
 	options.release.set(11)
 }
 
-// Ship the hub manifest on the classpath so Version can read the real
-// release version instead of a duplicated constant.
+// Put the descriptor on the dev/test classpath so Version can read the
+// real release version there. It does NOT reach shipped jars — the hub's
+// packaging embeds runelite_plugin.json instead, which Version reads next.
 processResources {
 	from(rootProject.file('runelite-plugin.properties'))
 }
