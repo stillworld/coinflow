@@ -28,6 +28,9 @@ final class Changelog
 
 	/** Newest release first. */
 	private static final List<Entry> ENTRIES = Collections.unmodifiableList(Arrays.asList(
+		new Entry("1.17.1",
+			"Fixed the sidebar always showing v1.15.0 and the What's New card "
+				+ "never appearing"),
 		new Entry("1.17.0",
 			"Fixed death reclaim fees counting twice when the fee was paid out of "
 				+ "the gravestone's own coin stack",

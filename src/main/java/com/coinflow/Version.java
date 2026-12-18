@@ -18,7 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class Version
 {
-	private static final String FALLBACK_VERSION = "1.17.0";
+	private static final String FALLBACK_VERSION = "1.17.1";
 	private static final Pattern HUB_VERSION_FIELD = Pattern.compile("\"version\"\\s*:\\s*\"([^\"]+)\"");
 	private static final String VERSION = loadVersion();
 
