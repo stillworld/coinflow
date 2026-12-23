@@ -920,6 +920,104 @@ public class CoinFlowPluginEventTest
 	}
 
 	@Test
+	public void deathsCoffer_suppressesTracking()
+	{
+		WidgetLoaded event = new WidgetLoaded();
+		event.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(event);
+
+		Assert.assertTrue(plugin.isTrackingSuppressed());
+
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		Assert.assertFalse(plugin.isTrackingSuppressed());
+		Assert.assertTrue(plugin.isNeedsRebaseline());
+	}
+
+	@Test
+	public void deathsCofferReclaim_secondCycleRecoversRest()
+	{
+		// Partial retrievals across separate coffer visits: each open
+		// re-arms the baseline and drains the ledger further.
+		int whipId = 4151;
+		int sharkId = 385;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		stubTrackableItem(sharkId, "Shark", 800L, "Eat");
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1, sharkId, 5);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+		Assert.assertEquals(1_500_000L + 4_000L, plugin.session.getTotalExpenses());
+
+		// First visit: take the whip only
+		WidgetLoaded open = new WidgetLoaded();
+		open.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(open);
+		stubLiveContainers(mockContainer(InventoryID.INV, whipId, 1), emptyWorn);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+		Assert.assertEquals(4_000L + 75_000L, plugin.session.getTotalExpenses());
+
+		// Second visit: take the sharks (sub-100k, so no fee)
+		when(client.getTickCount()).thenReturn(300);
+		plugin.onWidgetLoaded(open);
+		stubLiveContainers(mockContainer(InventoryID.INV, whipId, 1, sharkId, 5), emptyWorn);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+
+		Assert.assertEquals("both visits reversed, only the whip fee remains",
+			75_000L, plugin.session.getTotalExpenses());
+		Assert.assertEquals(0, plugin.deathTracker.ledgerQuantity(whipId));
+		Assert.assertEquals(0, plugin.deathTracker.ledgerQuantity(sharkId));
+	}
+
+	@Test
+	public void deathsCofferReclaim_bankPaymentAfterSettle_appliesDeferred()
+	{
+		// Coffer reclaim-to-bank: nothing enters inv/worn, so the
+		// close-settle finds no recovery and no fee. The bank-payment line
+		// landing inside the post-settle grace still books via the
+		// deferred path.
+		int whipId = 4151;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+		Assert.assertEquals(1_500_000L, plugin.session.getTotalExpenses());
+
+		// Open and close with no item arriving (it went straight to the bank)
+		WidgetLoaded open = new WidgetLoaded();
+		open.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(open);
+		when(client.getTickCount()).thenReturn(200);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+		Assert.assertEquals("nothing recovered, nothing charged",
+			1_500_000L, plugin.session.getTotalExpenses());
+
+		when(client.getTickCount()).thenReturn(201);
+		plugin.onChatMessage(new ChatMessage(null, net.runelite.api.ChatMessageType.GAMEMESSAGE,
+			"", "Payment has been taken from your bank: 75,000 coins.", "", 0));
+
+		when(client.getTickCount()).thenReturn(204);
+		plugin.onGameTick(new GameTick());
+		Assert.assertEquals("deferred bank fee booked",
+			1_500_000L + 75_000L, plugin.session.getTotalExpenses());
+	}
+
+	@Test
 	public void postSettleGain_withinGrace_reversesDeathRow()
 	{
 		// Live bug: the reclaimed item landed in the gap between the close
