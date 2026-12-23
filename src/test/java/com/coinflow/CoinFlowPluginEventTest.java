@@ -3269,6 +3269,39 @@ public class CoinFlowPluginEventTest
 	}
 
 	/**
+	 * Granite cannonball conversion: the untradeable product derives the steel
+	 * cannonball's market price, so making the balls nets to zero and the real
+	 * cost lands where they're consumed (cannon load, drop) — not where they
+	 * were made. Granite dust stays stripped as an unpriced untradeable.
+	 */
+	@Test
+	public void graniteCannonball_conversionNetsZero_consumptionExpenses()
+	{
+		when(config.trackUntradeableItems()).thenReturn(false);
+		stubTrackableItem(ItemID.MCANNONBALL, "Steel cannonball", 215L);
+		stubUntradeableItemWithHa(ItemID.GRANITE_CANNONBALL, "Granite cannonball", 0L);
+		stubUntradeableItemWithHa(ItemID.GRANITE_DUST, "Granite dust", 0L);
+
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, ItemID.MCANNONBALL, 3000, ItemID.GRANITE_DUST, 3000)));
+
+		// Apply the dust: 3000 steel balls and dust leave, 3000 granite balls arrive
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, ItemID.GRANITE_CANNONBALL, 3000)));
+
+		Assert.assertEquals("conversion books the steel cost and the granite value",
+			645_000L, plugin.getSession().getTotalExpenses());
+		Assert.assertEquals("conversion nets to zero", 0L, plugin.getSession().getTotalProfit());
+
+		// Loading/firing the balls expenses them at the derived steel price
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV)));
+
+		Assert.assertEquals(1_290_000L, plugin.getSession().getTotalExpenses());
+		Assert.assertEquals(-645_000L, plugin.getSession().getTotalProfit());
+	}
+
+	/**
 	 * Cash-basis payoff for Track Untradeable Items off: alching an
 	 * untradeable surfaces its value as plain coin income minus the nature
 	 * rune — the stripped item loss never reaches HighAlchemyHandler, so no
