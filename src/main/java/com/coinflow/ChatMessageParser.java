@@ -32,6 +32,15 @@ final class ChatMessageParser
 		"Death charges you ([\\d,]+)(?:\\s*x)?\\s+coins\\b",
 		Pattern.CASE_INSENSITIVE
 	);
+	// "Payment has been taken from your bank: 423,292 coins." — the Death's
+	// coffer charge message; a bank-paid fee leaves no inventory coin diff.
+	// Sawmills, servants and other bank-paid services use the same wording,
+	// so DeathTracker.noteBankFee only honours it while a reclaim baseline
+	// is live or has just settled.
+	static final Pattern BANK_PAYMENT_MESSAGE = Pattern.compile(
+		"Payment has been taken from your bank:\\s*([\\d,]+)\\s+coins\\b",
+		Pattern.CASE_INSENSITIVE
+	);
 	// "You successfully retrieved everything from your gravestone." — a
 	// direct gravestone claim opens no retrieval interface and fires no
 	// ground Take click; the message is the only signal that the arriving

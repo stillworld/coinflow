@@ -821,6 +821,105 @@ public class CoinFlowPluginEventTest
 	}
 
 	@Test
+	public void deathsCofferReclaim_reversesDeathRow()
+	{
+		// Live bug: the Death's coffer storage UI (expired-grave retrieval)
+		// was suppressed but not a retrieval interface, so recovered items
+		// baselined away and the Death row never reversed.
+		int whipId = 4151;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+		Assert.assertEquals(1_500_000L, plugin.session.getTotalExpenses());
+
+		WidgetLoaded open = new WidgetLoaded();
+		open.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(open);
+		Assert.assertTrue(plugin.deathTracker.hasRetrievalBaseline());
+
+		stubLiveContainers(mockContainer(InventoryID.INV, whipId, 1), emptyWorn);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+
+		Assert.assertEquals("1.5m reversed, 5% office fee remains",
+			75_000L, plugin.session.getTotalExpenses());
+		Assert.assertEquals(0L, plugin.session.getGrossProfit());
+		Assert.assertEquals(0, plugin.deathTracker.ledgerQuantity(whipId));
+	}
+
+	@Test
+	public void deathsCofferReclaim_bankPaymentChatFee_applied()
+	{
+		// The coffer settles fees straight from the bank — the only signal
+		// is "Payment has been taken from your bank: X coins.", which must
+		// beat the schedule estimate like any chat-reported fee.
+		int whipId = 4151;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+
+		WidgetLoaded open = new WidgetLoaded();
+		open.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(open);
+
+		when(client.getTickCount()).thenReturn(200);
+		plugin.onChatMessage(new ChatMessage(null, net.runelite.api.ChatMessageType.GAMEMESSAGE,
+			"", "Payment has been taken from your bank: 423,292 coins.", "", 0));
+		stubLiveContainers(mockContainer(InventoryID.INV, whipId, 1), emptyWorn);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+
+		Assert.assertEquals("chat-reported bank fee wins over the 75k estimate",
+			423_292L, plugin.session.getTotalExpenses());
+	}
+
+	@Test
+	public void bankPayment_ledgerWithoutRetrievalContext_ignored()
+	{
+		// Sawmills and servants use the same message — a bank payment while
+		// a death ledger merely exists (no reclaim interface open or just
+		// settled) must not book as a death fee.
+		int whipId = 4151;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+		Assert.assertEquals(1_500_000L, plugin.session.getTotalExpenses());
+
+		when(client.getTickCount()).thenReturn(200);
+		plugin.onChatMessage(new ChatMessage(null, net.runelite.api.ChatMessageType.GAMEMESSAGE,
+			"", "Payment has been taken from your bank: 52,000 coins.", "", 0));
+
+		when(client.getTickCount()).thenReturn(250);
+		plugin.onGameTick(new GameTick());
+		Assert.assertEquals("unrelated bank payment not booked as death fee",
+			1_500_000L, plugin.session.getTotalExpenses());
+	}
+
+	@Test
 	public void postSettleGain_withinGrace_reversesDeathRow()
 	{
 		// Live bug: the reclaimed item landed in the gap between the close
