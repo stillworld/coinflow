@@ -7,7 +7,9 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
 import java.time.Duration;
+import java.time.MonthDay;
 import javax.inject.Inject;
 import net.runelite.api.MenuAction;
 import net.runelite.client.ui.FontManager;
@@ -19,6 +21,7 @@ import net.runelite.client.ui.overlay.components.LayoutableRenderableEntity;
 import net.runelite.client.ui.overlay.components.LineComponent;
 import net.runelite.client.ui.overlay.components.ProgressBarComponent;
 import net.runelite.client.ui.overlay.components.TextComponent;
+import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.QuantityFormatter;
 
 public class CoinFlowOverlay extends OverlayPanel
@@ -52,6 +55,14 @@ public class CoinFlowOverlay extends OverlayPanel
 		ComponentConstants.STANDARD_BORDER, ComponentConstants.STANDARD_BORDER,
 		ComponentConstants.STANDARD_BORDER, ComponentConstants.STANDARD_BORDER);
 	private static final Rectangle COMPACT_PANEL_BORDER = new Rectangle(2, 2, 2, 2);
+
+	// Holiday flourish: a 14x12 santa hat draped over the title's first letter,
+	// only during the Christmas window (Dec 15 – Jan 7, matching the game's own
+	// seasonal spirit). Pixels of the brim that dip into the glyphs, and how
+	// far left the hat hangs, are placement constants on FontTitleComponent.
+	private static final MonthDay SANTA_SEASON_START = MonthDay.of(12, 15);
+	private static final MonthDay SANTA_SEASON_END = MonthDay.of(1, 7);
+	private static final BufferedImage SANTA_HAT = loadSantaHat();
 
 	private final CoinFlowPlugin plugin;
 	private final CoinFlowConfig config;
@@ -146,6 +157,28 @@ public class CoinFlowOverlay extends OverlayPanel
 			: name.substring(0, GOAL_BAR_LABEL_MAX_CHARS - 2) + "..";
 	}
 
+	private static BufferedImage loadSantaHat()
+	{
+		try
+		{
+			return ImageUtil.loadImageResource(CoinFlowPlugin.class, "santa_hat.png");
+		}
+		catch (RuntimeException ignored)
+		{
+			return null;
+		}
+	}
+
+	static boolean santaSeason()
+	{
+		return santaSeason(MonthDay.now());
+	}
+
+	static boolean santaSeason(MonthDay now)
+	{
+		return !now.isBefore(SANTA_SEASON_START) || !now.isAfter(SANTA_SEASON_END);
+	}
+
 	/**
 	 * Renders the multi-line "Detailed" display (profit, spent, GP/hr, time, goal bar).
 	 */
@@ -168,7 +201,8 @@ public class CoinFlowOverlay extends OverlayPanel
 			maxLineWidth = Math.max(maxLineWidth,
 				graphics.getFontMetrics(titleFont).stringWidth(titleText));
 			panelComponent.getChildren().add(
-				new FontTitleComponent(titleText, isIdle ? IDLE_COLOR : TITLE_COLOR, titleFont));
+				new FontTitleComponent(titleText, isIdle ? IDLE_COLOR : TITLE_COLOR, titleFont,
+					santaSeason() ? SANTA_HAT : null));
 		}
 
 		// ── Profit & Supplies (Dynamic Unified Display) ──────────────
@@ -407,17 +441,25 @@ public class CoinFlowOverlay extends OverlayPanel
 	 */
 	private static final class FontTitleComponent implements LayoutableRenderableEntity
 	{
+		// Hat placement: its brim dips a few px into the first glyph's cap
+		// height and the sprite leans left off the panel edge, so it reads as
+		// draped over the title rather than a row item.
+		private static final int HAT_X_OFFSET = 3;
+		private static final int HAT_Y_INSET = 8;
+
 		private final TextComponent text = new TextComponent();
 		private final String title;
 		private final Font font;
+		private final BufferedImage santaHat;
 		private final Rectangle bounds = new Rectangle();
 		private Point preferredLocation = new Point();
 		private Dimension preferredSize = new Dimension(ComponentConstants.STANDARD_WIDTH, 0);
 
-		FontTitleComponent(String title, Color color, Font font)
+		FontTitleComponent(String title, Color color, Font font, BufferedImage santaHat)
 		{
 			this.title = title;
 			this.font = font;
+			this.santaHat = santaHat;
 			text.setText(title);
 			text.setColor(color);
 			text.setFont(font);
@@ -430,6 +472,16 @@ public class CoinFlowOverlay extends OverlayPanel
 			FontMetrics metrics = graphics.getFontMetrics(font);
 			text.setPosition(preferredLocation.x, preferredLocation.y + metrics.getHeight());
 			Dimension rendered = text.render(graphics);
+			if (santaHat != null)
+			{
+				// Painted after the text so the hat overlays the glyph tops —
+				// it's allowed to draw above the row's bounds (component bounds
+				// don't clip), which is what makes it hang off the panel edge.
+				int capTop = preferredLocation.y + metrics.getHeight() - metrics.getAscent();
+				graphics.drawImage(santaHat,
+					preferredLocation.x - HAT_X_OFFSET,
+					capTop + HAT_Y_INSET - santaHat.getHeight(), null);
+			}
 			Dimension size = new Dimension(preferredSize.width, rendered.height);
 			bounds.setLocation(preferredLocation);
 			bounds.setSize(size);
