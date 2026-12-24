@@ -441,11 +441,11 @@ public class CoinFlowOverlay extends OverlayPanel
 	 */
 	private static final class FontTitleComponent implements LayoutableRenderableEntity
 	{
-		// Hat placement: its brim dips a few px into the first glyph's cap
-		// height and the sprite leans left off the panel edge, so it reads as
-		// draped over the title rather than a row item.
-		private static final int HAT_X_OFFSET = 3;
-		private static final int HAT_Y_INSET = 8;
+		// Hat placement: hooked on the panel's top-right corner — the right
+		// edge overhangs the row's inner edge and the brim dips a few px into
+		// the row so it reads as hanging off the corner, not a row item.
+		private static final int HAT_X_OVERHANG = 3;
+		private static final int HAT_Y_INSET = 4;
 
 		private final TextComponent text = new TextComponent();
 		private final String title;
@@ -474,13 +474,13 @@ public class CoinFlowOverlay extends OverlayPanel
 			Dimension rendered = text.render(graphics);
 			if (santaHat != null)
 			{
-				// Painted after the text so the hat overlays the glyph tops —
-				// it's allowed to draw above the row's bounds (component bounds
-				// don't clip), which is what makes it hang off the panel edge.
-				int capTop = preferredLocation.y + metrics.getHeight() - metrics.getAscent();
+				// Anchored to the row's right edge (preferredSize.width is the
+				// panel's inner width, set by PanelComponent layout). Component
+				// bounds don't clip, so drawing above the row and past the edge
+				// is what makes it hang off the corner.
 				graphics.drawImage(santaHat,
-					preferredLocation.x - HAT_X_OFFSET,
-					capTop + HAT_Y_INSET - santaHat.getHeight(), null);
+					preferredLocation.x + preferredSize.width - santaHat.getWidth() + HAT_X_OVERHANG,
+					preferredLocation.y + HAT_Y_INSET - santaHat.getHeight(), null);
 			}
 			Dimension size = new Dimension(preferredSize.width, rendered.height);
 			bounds.setLocation(preferredLocation);
