@@ -59,12 +59,12 @@ public class CoinFlowOverlay extends OverlayPanel
 		ComponentConstants.STANDARD_BORDER, ComponentConstants.STANDARD_BORDER);
 	private static final Rectangle COMPACT_PANEL_BORDER = new Rectangle(2, 2, 2, 2);
 
-	// Holiday flourish during the Christmas window (Dec 15 – Jan 7, matching
+	// Holiday flourish during the Christmas window (Dec 15 – Jan 1, matching
 	// the game's own seasonal spirit): the real Santa hat item sprite hung off
 	// the title row's top-right corner. santa_hat.png is the fallback for
 	// headless/test contexts; placement constants live on FontTitleComponent.
 	private static final MonthDay SANTA_SEASON_START = MonthDay.of(12, 15);
-	private static final MonthDay SANTA_SEASON_END = MonthDay.of(1, 7);
+	private static final MonthDay SANTA_SEASON_END = MonthDay.of(1, 1);
 	private static final int SANTA_HAT_HEIGHT = 14;
 	private static final BufferedImage SANTA_HAT = loadSantaHat();
 

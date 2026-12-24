@@ -482,7 +482,7 @@ public class CoinFlowOverlayTest
 		Assert.assertTrue(CoinFlowOverlay.santaSeason(MonthDay.of(12, 25)));
 		Assert.assertTrue(CoinFlowOverlay.santaSeason(MonthDay.of(12, 31)));
 		Assert.assertTrue(CoinFlowOverlay.santaSeason(MonthDay.of(1, 1)));
-		Assert.assertTrue(CoinFlowOverlay.santaSeason(MonthDay.of(1, 7)));
+		Assert.assertFalse(CoinFlowOverlay.santaSeason(MonthDay.of(1, 2)));
 		Assert.assertFalse(CoinFlowOverlay.santaSeason(MonthDay.of(12, 14)));
 		Assert.assertFalse(CoinFlowOverlay.santaSeason(MonthDay.of(1, 8)));
 		Assert.assertFalse(CoinFlowOverlay.santaSeason(MonthDay.of(7, 4)));

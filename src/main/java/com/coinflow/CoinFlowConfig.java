@@ -100,7 +100,7 @@ public interface CoinFlowConfig extends Config
 	@ConfigItem(
 		keyName = "santaHat",
 		name = "Santa Hat",
-		description = "Show a festive santa hat on the overlay during the holiday season (Dec 15 - Jan 7)",
+		description = "Show a festive santa hat on the overlay during the holiday season (Dec 15 - Jan 1)",
 		section = displaySection,
 		position = 3
 	)
