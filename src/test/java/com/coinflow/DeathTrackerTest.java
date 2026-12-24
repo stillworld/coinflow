@@ -440,6 +440,133 @@ public class DeathTrackerTest
 		Assert.assertEquals(0L, tracker.consumeDeferredChatFee(500));
 	}
 
+	// ── Bank-paid (coffer) fees ────────────────────────────────────────
+
+	@Test
+	public void settleRetrieval_cofferComputesOfficeFee()
+	{
+		// The coffer storage UI shares the office schedule — 5%/unit over
+		// 100k — not the gravestone tiers (which would give 10k here).
+		tracker.recordLost(map(4151, 1), prices(4151, 1_500_000L));
+		tracker.setRetrievalBaseline(new HashMap<>(), InterfaceID.DEATH_COFFER);
+
+		DeathTracker.RecoveryResult result = tracker.settleRetrieval(map(4151, 1), 200, false);
+
+		Assert.assertEquals(1_500_000L * 5 / 100, result.fee);
+	}
+
+	@Test
+	public void settleRetrieval_cofferFeeNotCapped()
+	{
+		// Office-family interfaces are exempt from the gravestone 500k cap.
+		tracker.recordLost(map(22323, 1), prices(22323, 20_000_000L));
+		tracker.setRetrievalBaseline(new HashMap<>(), InterfaceID.DEATH_COFFER);
+
+		DeathTracker.RecoveryResult result = tracker.settleRetrieval(map(22323, 1), 200, false);
+
+		Assert.assertEquals(1_000_000L, result.fee);
+	}
+
+	@Test
+	public void settleRetrieval_foldsBankFeeWhenItemsMissed()
+	{
+		// Coffer reclaim-to-bank: nothing enters inv/worn, so computed and
+		// observed fees are zero — the bank-payment line still lands.
+		tracker.recordLost(map(4151, 1), prices(4151, 200_000L));
+		tracker.setRetrievalBaseline(new HashMap<>(), InterfaceID.DEATH_COFFER);
+		tracker.noteBankFee(423_292, 195);
+
+		DeathTracker.RecoveryResult result = tracker.settleRetrieval(new HashMap<>(), 200, false);
+		Assert.assertEquals(423_292L, result.fee);
+		Assert.assertTrue(result.recoveredQuantities.isEmpty());
+	}
+
+	@Test
+	public void settleRetrieval_bankAndChatFeeMergeByMax()
+	{
+		// If a reclaim ever reports through both message formats they
+		// describe the same charge — the merge is max, not sum.
+		tracker.recordLost(map(4151, 1), prices(4151, 200_000L));
+		tracker.setRetrievalBaseline(new HashMap<>(), InterfaceID.DEATH_COFFER);
+		tracker.noteChatFee(8_915, 195);
+		tracker.noteBankFee(423_292, 196);
+
+		DeathTracker.RecoveryResult result = tracker.settleRetrieval(new HashMap<>(), 200, false);
+		Assert.assertEquals(423_292L, result.fee);
+	}
+
+	@Test
+	public void noteBankFee_ignoredWithoutReclaimContext()
+	{
+		// Sawmills and servants share the wording — no ledger at all:
+		tracker.noteBankFee(50_000, 100);
+		Assert.assertEquals(0L, tracker.consumeDeferredChatFee(500));
+
+		// ...and a live ledger alone is not enough either (stricter than
+		// noteChatFee, which accepts any live ledger).
+		tracker.recordLost(map(4151, 1), prices(4151, 200_000L));
+		tracker.noteBankFee(50_000, 100);
+		Assert.assertEquals(0L, tracker.consumeDeferredChatFee(500));
+	}
+
+	@Test
+	public void noteBankFee_acceptedDuringSettleGrace()
+	{
+		// The payment line can land just after the close-settle — inside
+		// the recovery grace it still counts and defers like a chat fee.
+		tracker.recordLost(map(4151, 1), prices(4151, 200_000L));
+		tracker.setRetrievalBaseline(new HashMap<>(), InterfaceID.DEATH_COFFER);
+		tracker.settleRetrieval(new HashMap<>(), 200, false);
+
+		tracker.noteBankFee(423_292, 205);
+		Assert.assertEquals("too fresh to apply", 0L, tracker.consumeDeferredChatFee(206));
+		Assert.assertEquals(423_292L, tracker.consumeDeferredChatFee(207));
+		Assert.assertEquals("consumed exactly once", 0L, tracker.consumeDeferredChatFee(208));
+	}
+
+	@Test
+	public void noteBankFee_ignoredAfterSettleGrace()
+	{
+		tracker.recordLost(map(4151, 1), prices(4151, 200_000L));
+		tracker.setRetrievalBaseline(new HashMap<>(), InterfaceID.DEATH_COFFER);
+		tracker.settleRetrieval(new HashMap<>(), 200, false);
+
+		tracker.noteBankFee(50_000, 200 + DeathTracker.RECOVERY_GRACE_TICKS + 1);
+		Assert.assertEquals(0L, tracker.consumeDeferredChatFee(300));
+	}
+
+	@Test
+	public void bankFee_extendsRecoveryGraceForLateItems()
+	{
+		// A fee landing at the tail of the settle grace stretches the
+		// recovery window to the fee's own grace — reclaimed items that
+		// arrive late still match the ledger without a Take click.
+		tracker.recordLost(map(4151, 1), prices(4151, 1_500_000L));
+		tracker.setRetrievalBaseline(new HashMap<>(), InterfaceID.DEATH_COFFER);
+		tracker.settleRetrieval(new HashMap<>(), 200, false);
+		tracker.noteBankFee(75_000, 209);
+
+		Assert.assertTrue("fee grace outlives the settle grace",
+			tracker.inRecoveryGrace(200 + DeathTracker.RECOVERY_GRACE_TICKS + 9));
+		Assert.assertFalse(tracker.inRecoveryGrace(209 + DeathTracker.RECOVERY_GRACE_TICKS + 1));
+	}
+
+	@Test
+	public void recordLost_secondDeathAccumulates()
+	{
+		// Two deaths before a reclaim: quantities sum and the latest
+		// death's price wins for the recovery valuation.
+		tracker.recordLost(map(4151, 1, 385, 5), prices(4151, 1_500_000L, 385, 800L));
+		tracker.recordLost(map(385, 3, 11838, 1), prices(385, 900L, 11838, 126_844L));
+
+		Assert.assertEquals(8, tracker.ledgerQuantity(385));
+		Assert.assertEquals(1, tracker.ledgerQuantity(4151));
+		Assert.assertEquals(1, tracker.ledgerQuantity(11838));
+
+		DeathTracker.RecoveryResult result = tracker.recover(map(385, 2));
+		Assert.assertEquals(2 * 900L, result.value);
+	}
+
 	@Test
 	public void consumeDeferredChatFee_appliesOnceAfterWindow()
 	{

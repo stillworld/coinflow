@@ -30,9 +30,15 @@ final class ChatMessageHandler
 			String msg = event.getMessage();
 			String cleanMsg = Text.removeTags(msg);
 			Matcher deathFee = ChatMessageParser.DEATH_FEE_MESSAGE.matcher(cleanMsg);
+			Matcher bankFee = ChatMessageParser.BANK_PAYMENT_MESSAGE.matcher(cleanMsg);
 			if (deathFee.find())
 			{
 				plugin.deathTracker.noteChatFee(Long.parseLong(deathFee.group(1).replace(",", "")),
+					plugin.client != null ? plugin.client.getTickCount() : 0);
+			}
+			else if (bankFee.find())
+			{
+				plugin.deathTracker.noteBankFee(Long.parseLong(bankFee.group(1).replace(",", "")),
 					plugin.client != null ? plugin.client.getTickCount() : 0);
 			}
 			else if (ChatMessageParser.GRAVE_RETRIEVAL_MESSAGE.matcher(cleanMsg).find())

@@ -143,6 +143,15 @@ public class DeathTracker
 	 */
 	private long pendingChatFee;
 	private int pendingChatFeeTick = -1;
+	/**
+	 * Reclaim fee reported by the "Payment has been taken from your bank:
+	 * X coins." message — the Death's coffer charge line. Kept in its own
+	 * bucket and merged with {@link #pendingChatFee} by max, not sum: the
+	 * two patterns could describe the same charge, while repeats of either
+	 * describe separate item claims.
+	 */
+	private long pendingBankFee;
+	private int pendingBankFeeTick = -1;
 	private int lastChatFeeTick = -1;
 	/** Tick of the last retrieval settle; gates the post-close recovery grace. */
 	private int lastRetrievalSettleTick = -1;
@@ -457,9 +466,11 @@ public class DeathTracker
 		// time so it can't double-count against the computed/observed fee for
 		// the same reclaim. Accumulating pendingChatFee also lets it cover a
 		// reclaim whose items never entered inv/worn (reclaim-to-bank).
-		long chatFee = pendingChatFee;
+		long chatFee = Math.max(pendingChatFee, pendingBankFee);
 		pendingChatFee = 0;
 		pendingChatFeeTick = -1;
+		pendingBankFee = 0;
+		pendingBankFeeTick = -1;
 
 		long computedFee = computedReclaimFee(result, groupId, ironman);
 		int coinsLost = baseline.getOrDefault(ItemID.COINS, 0) - current.getOrDefault(ItemID.COINS, 0);
@@ -486,6 +497,24 @@ public class DeathTracker
 		}
 		pendingChatFee += amount;
 		pendingChatFeeTick = tick;
+		lastChatFeeTick = tick;
+	}
+
+	/**
+	 * Records a fee settled straight from the bank ("Payment has been taken
+	 * from your bank: X coins") — the coffer's charge message, which leaves
+	 * no inventory coin diff. The same message is used by sawmills, servants
+	 * and other bank-paid services, so unlike {@link #noteChatFee} it is
+	 * only honoured while a reclaim baseline is live or has just settled.
+	 */
+	void noteBankFee(long amount, int tick)
+	{
+		if (amount <= 0 || (!hasRetrievalBaseline() && !recentlySettled(tick)))
+		{
+			return;
+		}
+		pendingBankFee += amount;
+		pendingBankFeeTick = tick;
 		lastChatFeeTick = tick;
 	}
 
@@ -539,22 +568,28 @@ public class DeathTracker
 	 */
 	long consumeDeferredChatFee(int tick)
 	{
-		if (pendingChatFee <= 0 || tick - pendingChatFeeTick < CHAT_FEE_DEFER_TICKS)
+		long fee = 0;
+		if (pendingChatFee > 0 && tick - pendingChatFeeTick >= CHAT_FEE_DEFER_TICKS)
 		{
-			return 0;
+			fee = Math.max(fee, pendingChatFee);
+			pendingChatFee = 0;
+			pendingChatFeeTick = -1;
 		}
-		long fee = pendingChatFee;
-		pendingChatFee = 0;
-		pendingChatFeeTick = -1;
+		if (pendingBankFee > 0 && tick - pendingBankFeeTick >= CHAT_FEE_DEFER_TICKS)
+		{
+			fee = Math.max(fee, pendingBankFee);
+			pendingBankFee = 0;
+			pendingBankFeeTick = -1;
+		}
 		return fee;
 	}
 
 	/**
 	 * Total reclaim fee for the recovered items under the schedule of the
-	 * interface that was open: Death's Office charges 5% per unit over the
-	 * free threshold, gravestones a flat per-unit tier with a combined cap.
-	 * Prices are the death-time ledger prices — close enough to the game's
-	 * current-GE-value basis.
+	 * interface that was open: Death's Office and the Death's coffer
+	 * storage UI charge 5% per unit over the free threshold, gravestones a
+	 * flat per-unit tier with a combined cap. Prices are the death-time
+	 * ledger prices — close enough to the game's current-GE-value basis.
 	 */
 	private long computedReclaimFee(RecoveryResult result, int groupId, boolean ironman)
 	{
@@ -564,11 +599,16 @@ public class DeathTracker
 			long price = result.recoveredPrices.getOrDefault(entry.getKey(), 0L);
 			fee += feePerUnit(price, groupId, ironman) * entry.getValue();
 		}
-		if (groupId != InterfaceID.DEATH_OFFICE)
+		if (!isOfficeInterface(groupId))
 		{
 			fee = Math.min(fee, GRAVE_FEE_CAP);
 		}
 		return fee;
+	}
+
+	private static boolean isOfficeInterface(int groupId)
+	{
+		return groupId == InterfaceID.DEATH_OFFICE || groupId == InterfaceID.DEATH_COFFER;
 	}
 
 	private static long feePerUnit(long priceEach, int groupId, boolean ironman)
@@ -578,7 +618,7 @@ public class DeathTracker
 			return 0;
 		}
 		long fee;
-		if (groupId == InterfaceID.DEATH_OFFICE)
+		if (isOfficeInterface(groupId))
 		{
 			fee = priceEach * 5 / 100;
 		}
@@ -742,6 +782,8 @@ public class DeathTracker
 		graveRetrievalTick = -1;
 		pendingChatFee = 0;
 		pendingChatFeeTick = -1;
+		pendingBankFee = 0;
+		pendingBankFeeTick = -1;
 		lastChatFeeTick = -1;
 		takeClicks.clear();
 	}

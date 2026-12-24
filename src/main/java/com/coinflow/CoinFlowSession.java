@@ -71,6 +71,7 @@ public final class CoinFlowSession
 			HIGH_ALCH("High-alch value"),
 			FIXED("Face value"),
 			PURCHASE_COST("What you paid"),
+			DERIVED("Derived value"),
 			UNPRICED("No realizable value");
 
 			private final String label;

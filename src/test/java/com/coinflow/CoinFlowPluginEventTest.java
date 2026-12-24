@@ -821,6 +821,203 @@ public class CoinFlowPluginEventTest
 	}
 
 	@Test
+	public void deathsCofferReclaim_reversesDeathRow()
+	{
+		// Live bug: the Death's coffer storage UI (expired-grave retrieval)
+		// was suppressed but not a retrieval interface, so recovered items
+		// baselined away and the Death row never reversed.
+		int whipId = 4151;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+		Assert.assertEquals(1_500_000L, plugin.session.getTotalExpenses());
+
+		WidgetLoaded open = new WidgetLoaded();
+		open.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(open);
+		Assert.assertTrue(plugin.deathTracker.hasRetrievalBaseline());
+
+		stubLiveContainers(mockContainer(InventoryID.INV, whipId, 1), emptyWorn);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+
+		Assert.assertEquals("1.5m reversed, 5% office fee remains",
+			75_000L, plugin.session.getTotalExpenses());
+		Assert.assertEquals(0L, plugin.session.getGrossProfit());
+		Assert.assertEquals(0, plugin.deathTracker.ledgerQuantity(whipId));
+	}
+
+	@Test
+	public void deathsCofferReclaim_bankPaymentChatFee_applied()
+	{
+		// The coffer settles fees straight from the bank — the only signal
+		// is "Payment has been taken from your bank: X coins.", which must
+		// beat the schedule estimate like any chat-reported fee.
+		int whipId = 4151;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+
+		WidgetLoaded open = new WidgetLoaded();
+		open.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(open);
+
+		when(client.getTickCount()).thenReturn(200);
+		plugin.onChatMessage(new ChatMessage(null, net.runelite.api.ChatMessageType.GAMEMESSAGE,
+			"", "Payment has been taken from your bank: 423,292 coins.", "", 0));
+		stubLiveContainers(mockContainer(InventoryID.INV, whipId, 1), emptyWorn);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+
+		Assert.assertEquals("chat-reported bank fee wins over the 75k estimate",
+			423_292L, plugin.session.getTotalExpenses());
+	}
+
+	@Test
+	public void bankPayment_ledgerWithoutRetrievalContext_ignored()
+	{
+		// Sawmills and servants use the same message — a bank payment while
+		// a death ledger merely exists (no reclaim interface open or just
+		// settled) must not book as a death fee.
+		int whipId = 4151;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+		Assert.assertEquals(1_500_000L, plugin.session.getTotalExpenses());
+
+		when(client.getTickCount()).thenReturn(200);
+		plugin.onChatMessage(new ChatMessage(null, net.runelite.api.ChatMessageType.GAMEMESSAGE,
+			"", "Payment has been taken from your bank: 52,000 coins.", "", 0));
+
+		when(client.getTickCount()).thenReturn(250);
+		plugin.onGameTick(new GameTick());
+		Assert.assertEquals("unrelated bank payment not booked as death fee",
+			1_500_000L, plugin.session.getTotalExpenses());
+	}
+
+	@Test
+	public void deathsCoffer_suppressesTracking()
+	{
+		WidgetLoaded event = new WidgetLoaded();
+		event.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(event);
+
+		Assert.assertTrue(plugin.isTrackingSuppressed());
+
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		Assert.assertFalse(plugin.isTrackingSuppressed());
+		Assert.assertTrue(plugin.isNeedsRebaseline());
+	}
+
+	@Test
+	public void deathsCofferReclaim_secondCycleRecoversRest()
+	{
+		// Partial retrievals across separate coffer visits: each open
+		// re-arms the baseline and drains the ledger further.
+		int whipId = 4151;
+		int sharkId = 385;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		stubTrackableItem(sharkId, "Shark", 800L, "Eat");
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1, sharkId, 5);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+		Assert.assertEquals(1_500_000L + 4_000L, plugin.session.getTotalExpenses());
+
+		// First visit: take the whip only
+		WidgetLoaded open = new WidgetLoaded();
+		open.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(open);
+		stubLiveContainers(mockContainer(InventoryID.INV, whipId, 1), emptyWorn);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+		Assert.assertEquals(4_000L + 75_000L, plugin.session.getTotalExpenses());
+
+		// Second visit: take the sharks (sub-100k, so no fee)
+		when(client.getTickCount()).thenReturn(300);
+		plugin.onWidgetLoaded(open);
+		stubLiveContainers(mockContainer(InventoryID.INV, whipId, 1, sharkId, 5), emptyWorn);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+
+		Assert.assertEquals("both visits reversed, only the whip fee remains",
+			75_000L, plugin.session.getTotalExpenses());
+		Assert.assertEquals(0, plugin.deathTracker.ledgerQuantity(whipId));
+		Assert.assertEquals(0, plugin.deathTracker.ledgerQuantity(sharkId));
+	}
+
+	@Test
+	public void deathsCofferReclaim_bankPaymentAfterSettle_appliesDeferred()
+	{
+		// Coffer reclaim-to-bank: nothing enters inv/worn, so the
+		// close-settle finds no recovery and no fee. The bank-payment line
+		// landing inside the post-settle grace still books via the
+		// deferred path.
+		int whipId = 4151;
+		stubTrackableItem(whipId, "Abyssal whip", 1_500_000L);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTickCount()).thenReturn(0);
+
+		ItemContainer fullInv = mockContainer(InventoryID.INV, whipId, 1);
+		ItemContainer emptyWorn = mockContainer(InventoryID.WORN);
+		stubLiveContainers(fullInv, emptyWorn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV, fullInv));
+
+		ItemContainer emptyInv = mockContainer(InventoryID.INV);
+		dieAndSettle(100, 103, 106, emptyInv, emptyWorn);
+		Assert.assertEquals(1_500_000L, plugin.session.getTotalExpenses());
+
+		// Open and close with no item arriving (it went straight to the bank)
+		WidgetLoaded open = new WidgetLoaded();
+		open.setGroupId(InterfaceID.DEATH_COFFER);
+		plugin.onWidgetLoaded(open);
+		when(client.getTickCount()).thenReturn(200);
+		plugin.onWidgetClosed(new WidgetClosed(InterfaceID.DEATH_COFFER, 0, false));
+		plugin.onGameTick(new GameTick());
+		Assert.assertEquals("nothing recovered, nothing charged",
+			1_500_000L, plugin.session.getTotalExpenses());
+
+		when(client.getTickCount()).thenReturn(201);
+		plugin.onChatMessage(new ChatMessage(null, net.runelite.api.ChatMessageType.GAMEMESSAGE,
+			"", "Payment has been taken from your bank: 75,000 coins.", "", 0));
+
+		when(client.getTickCount()).thenReturn(204);
+		plugin.onGameTick(new GameTick());
+		Assert.assertEquals("deferred bank fee booked",
+			1_500_000L + 75_000L, plugin.session.getTotalExpenses());
+	}
+
+	@Test
 	public void postSettleGain_withinGrace_reversesDeathRow()
 	{
 		// Live bug: the reclaimed item landed in the gap between the close
@@ -3266,6 +3463,39 @@ public class CoinFlowPluginEventTest
 
 		Assert.assertEquals(500L, plugin.getSession().getTotalProfit());
 		Assert.assertEquals(0L, plugin.getSession().getTotalExpenses());
+	}
+
+	/**
+	 * Granite cannonball conversion: the untradeable product derives the steel
+	 * cannonball's market price, so making the balls nets to zero and the real
+	 * cost lands where they're consumed (cannon load, drop) — not where they
+	 * were made. Granite dust stays stripped as an unpriced untradeable.
+	 */
+	@Test
+	public void graniteCannonball_conversionNetsZero_consumptionExpenses()
+	{
+		when(config.trackUntradeableItems()).thenReturn(false);
+		stubTrackableItem(ItemID.MCANNONBALL, "Steel cannonball", 215L);
+		stubUntradeableItemWithHa(ItemID.GRANITE_CANNONBALL, "Granite cannonball", 0L);
+		stubUntradeableItemWithHa(ItemID.GRANITE_DUST, "Granite dust", 0L);
+
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, ItemID.MCANNONBALL, 3000, ItemID.GRANITE_DUST, 3000)));
+
+		// Apply the dust: 3000 steel balls and dust leave, 3000 granite balls arrive
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV, ItemID.GRANITE_CANNONBALL, 3000)));
+
+		Assert.assertEquals("conversion books the steel cost and the granite value",
+			645_000L, plugin.getSession().getTotalExpenses());
+		Assert.assertEquals("conversion nets to zero", 0L, plugin.getSession().getTotalProfit());
+
+		// Loading/firing the balls expenses them at the derived steel price
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.INV,
+			mockContainer(InventoryID.INV)));
+
+		Assert.assertEquals(1_290_000L, plugin.getSession().getTotalExpenses());
+		Assert.assertEquals(-645_000L, plugin.getSession().getTotalProfit());
 	}
 
 	/**

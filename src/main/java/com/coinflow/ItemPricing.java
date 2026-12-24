@@ -1,7 +1,9 @@
 package com.coinflow;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.gameval.ItemID;
@@ -9,7 +11,8 @@ import net.runelite.client.game.ItemManager;
 
 /**
  * Shared item valuation: GE market price, then the fixed coin/platinum
- * values, then high alchemy as an estimate for untradeables.
+ * values, then {@link #DERIVED_PRICES} source-item value for untradeable
+ * conversion products, then high alchemy as an estimate for untradeables.
  *
  * The HA fallback is skipped for {@link #UNALCHABLE_UNTRADEABLES}: every item
  * carries a nominal HA price in its composition even when it cannot be
@@ -38,6 +41,22 @@ public final class ItemPricing
 		ItemID.BLOOD_ESSENCE_ACTIVE
 	)));
 
+	// Untradeable products made by converting a tradeable item — valued at the
+	// source item's market price on both gain and loss. The conversion diff
+	// then nets to zero (input expense vs output gain at the same price) and
+	// the real cost lands in the session that consumes the product — ammo
+	// loaded, item destroyed — rather than whichever session happened to do
+	// the converting. Values must not themselves be keys (single hop only).
+	static final Map<Integer, Integer> DERIVED_PRICES;
+	static
+	{
+		Map<Integer, Integer> derived = new HashMap<>();
+		// Granite cannonball = steel cannonball + granite dust. The dust is
+		// untradeable and near-free, so the steel ball carries the value.
+		derived.put(ItemID.GRANITE_CANNONBALL, ItemID.MCANNONBALL);
+		DERIVED_PRICES = Collections.unmodifiableMap(derived);
+	}
+
 	/**
 	 * Whether the item can never carry value in any context — untradeable and
 	 * unalchable. Such diffs are stripped before reconciliation (invisible to
@@ -57,7 +76,8 @@ public final class ItemPricing
 	 */
 	static boolean isUnpricedUntradeable(int canonicalId, ItemManager itemManager)
 	{
-		if (itemManager == null || itemManager.getItemPrice(canonicalId) > 0)
+		if (DERIVED_PRICES.containsKey(canonicalId)
+			|| itemManager == null || itemManager.getItemPrice(canonicalId) > 0)
 		{
 			return false;
 		}
@@ -109,6 +129,15 @@ public final class ItemPricing
 		if (price > 0)
 		{
 			return new Priced(price, CoinFlowSession.TrackedItem.PriceBasis.GE_PRICE);
+		}
+		Integer sourceId = DERIVED_PRICES.get(itemManager.canonicalize(itemId));
+		if (sourceId != null)
+		{
+			long derived = priceOf(sourceId, itemManager);
+			if (derived > 0)
+			{
+				return new Priced(derived, CoinFlowSession.TrackedItem.PriceBasis.DERIVED);
+			}
 		}
 		if (UNALCHABLE_UNTRADEABLES.contains(itemManager.canonicalize(itemId)))
 		{

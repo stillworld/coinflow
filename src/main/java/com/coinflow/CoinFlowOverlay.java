@@ -7,9 +7,13 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
 import java.time.Duration;
+import java.time.MonthDay;
 import javax.inject.Inject;
 import net.runelite.api.MenuAction;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.OverlayMenuEntry;
 import net.runelite.client.ui.overlay.OverlayPanel;
@@ -19,6 +23,8 @@ import net.runelite.client.ui.overlay.components.LayoutableRenderableEntity;
 import net.runelite.client.ui.overlay.components.LineComponent;
 import net.runelite.client.ui.overlay.components.ProgressBarComponent;
 import net.runelite.client.ui.overlay.components.TextComponent;
+import net.runelite.client.util.AsyncBufferedImage;
+import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.QuantityFormatter;
 
 public class CoinFlowOverlay extends OverlayPanel
@@ -53,8 +59,19 @@ public class CoinFlowOverlay extends OverlayPanel
 		ComponentConstants.STANDARD_BORDER, ComponentConstants.STANDARD_BORDER);
 	private static final Rectangle COMPACT_PANEL_BORDER = new Rectangle(2, 2, 2, 2);
 
+	// Holiday flourish during the Christmas window (Dec 15 – Jan 1, matching
+	// the game's own seasonal spirit): the real Santa hat item sprite hung off
+	// the title row's top-right corner. santa_hat.png is the fallback for
+	// headless/test contexts; placement constants live on FontTitleComponent.
+	private static final MonthDay SANTA_SEASON_START = MonthDay.of(12, 15);
+	private static final MonthDay SANTA_SEASON_END = MonthDay.of(1, 1);
+	private static final int SANTA_HAT_HEIGHT = 14;
+	private static final BufferedImage SANTA_HAT = loadSantaHat();
+
 	private final CoinFlowPlugin plugin;
 	private final CoinFlowConfig config;
+	private BufferedImage santaHatSprite;
+	private boolean santaHatRequested;
 
 	@Inject
 	public CoinFlowOverlay(CoinFlowPlugin plugin, CoinFlowConfig config)
@@ -146,6 +163,54 @@ public class CoinFlowOverlay extends OverlayPanel
 			: name.substring(0, GOAL_BAR_LABEL_MAX_CHARS - 2) + "..";
 	}
 
+	private static BufferedImage loadSantaHat()
+	{
+		try
+		{
+			return ImageUtil.loadImageResource(CoinFlowPlugin.class, "santa_hat.png");
+		}
+		catch (RuntimeException ignored)
+		{
+			return null;
+		}
+	}
+
+	static boolean santaSeason()
+	{
+		return santaSeason(MonthDay.now());
+	}
+
+	static boolean santaSeason(MonthDay now)
+	{
+		return !now.isBefore(SANTA_SEASON_START) || !now.isAfter(SANTA_SEASON_END);
+	}
+
+	/**
+	 * The real Santa hat item sprite scaled to overlay size when the item cache
+	 * is reachable; the bundled pixel sprite covers headless/test contexts and
+	 * the frames before the game sprite finishes loading.
+	 */
+	private BufferedImage santaHatImage()
+	{
+		ItemManager itemManager = plugin.itemManager;
+		if (itemManager == null)
+		{
+			return SANTA_HAT;
+		}
+		if (santaHatSprite == null && !santaHatRequested)
+		{
+			santaHatRequested = true;
+			AsyncBufferedImage sprite = itemManager.getImage(ItemID.SANTA_HAT);
+			if (sprite != null)
+			{
+				sprite.onLoaded(() -> santaHatSprite = ImageUtil.resizeImage(sprite,
+					Math.max(8, sprite.getWidth() * SANTA_HAT_HEIGHT / sprite.getHeight()),
+					SANTA_HAT_HEIGHT));
+			}
+		}
+		return santaHatSprite != null ? santaHatSprite : SANTA_HAT;
+	}
+
 	/**
 	 * Renders the multi-line "Detailed" display (profit, spent, GP/hr, time, goal bar).
 	 */
@@ -168,7 +233,8 @@ public class CoinFlowOverlay extends OverlayPanel
 			maxLineWidth = Math.max(maxLineWidth,
 				graphics.getFontMetrics(titleFont).stringWidth(titleText));
 			panelComponent.getChildren().add(
-				new FontTitleComponent(titleText, isIdle ? IDLE_COLOR : TITLE_COLOR, titleFont));
+				new FontTitleComponent(titleText, isIdle ? IDLE_COLOR : TITLE_COLOR, titleFont,
+					config.santaHat() && santaSeason() ? santaHatImage() : null));
 		}
 
 		// ── Profit & Supplies (Dynamic Unified Display) ──────────────
@@ -407,17 +473,25 @@ public class CoinFlowOverlay extends OverlayPanel
 	 */
 	private static final class FontTitleComponent implements LayoutableRenderableEntity
 	{
+		// Hat placement: hooked on the panel's top-right corner — the right
+		// edge overhangs the row's inner edge and the brim dips a few px into
+		// the row so it reads as hanging off the corner, not a row item.
+		private static final int HAT_X_OVERHANG = 3;
+		private static final int HAT_Y_INSET = 4;
+
 		private final TextComponent text = new TextComponent();
 		private final String title;
 		private final Font font;
+		private final BufferedImage santaHat;
 		private final Rectangle bounds = new Rectangle();
 		private Point preferredLocation = new Point();
 		private Dimension preferredSize = new Dimension(ComponentConstants.STANDARD_WIDTH, 0);
 
-		FontTitleComponent(String title, Color color, Font font)
+		FontTitleComponent(String title, Color color, Font font, BufferedImage santaHat)
 		{
 			this.title = title;
 			this.font = font;
+			this.santaHat = santaHat;
 			text.setText(title);
 			text.setColor(color);
 			text.setFont(font);
@@ -430,6 +504,16 @@ public class CoinFlowOverlay extends OverlayPanel
 			FontMetrics metrics = graphics.getFontMetrics(font);
 			text.setPosition(preferredLocation.x, preferredLocation.y + metrics.getHeight());
 			Dimension rendered = text.render(graphics);
+			if (santaHat != null)
+			{
+				// Anchored to the row's right edge (preferredSize.width is the
+				// panel's inner width, set by PanelComponent layout). Component
+				// bounds don't clip, so drawing above the row and past the edge
+				// is what makes it hang off the corner.
+				graphics.drawImage(santaHat,
+					preferredLocation.x + preferredSize.width - santaHat.getWidth() + HAT_X_OVERHANG,
+					preferredLocation.y + HAT_Y_INSET - santaHat.getHeight(), null);
+			}
 			Dimension size = new Dimension(preferredSize.width, rendered.height);
 			bounds.setLocation(preferredLocation);
 			bounds.setSize(size);

@@ -28,6 +28,10 @@ final class Changelog
 
 	/** Newest release first. */
 	private static final List<Entry> ENTRIES = Collections.unmodifiableList(Arrays.asList(
+		new Entry("1.18.0",
+			"Fixed Death's coffer retrievals not counting items or fees",
+			"Granite cannonball cost now lands where the ammo is fired",
+			"Summary: merged potion dose rows, smarter Best earner"),
 		new Entry("1.17.1",
 			"Fixed the sidebar always showing v1.15.0 and the What's New card "
 				+ "never appearing"),

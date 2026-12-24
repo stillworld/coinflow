@@ -99,6 +99,41 @@ public class ItemPricingTest
 	}
 
 	@Test
+	public void derivedUntradeable_pricesAtSourceItem()
+	{
+		// Granite cannonball is untradeable and unpriced on the market; it
+		// derives the steel cannonball's price so converting nets to zero and
+		// the cost lands where the balls are consumed.
+		when(itemManager.getItemPrice(ItemID.GRANITE_CANNONBALL)).thenReturn(0L);
+		when(itemManager.getItemPrice(ItemID.MCANNONBALL)).thenReturn(215L);
+		ItemPricing.Priced priced = ItemPricing.priced(ItemID.GRANITE_CANNONBALL, itemManager);
+		Assert.assertEquals(215L, priced.price);
+		Assert.assertEquals(CoinFlowSession.TrackedItem.PriceBasis.DERIVED, priced.basis);
+	}
+
+	@Test
+	public void derivedUntradeable_survivesUnpricedUntradeableStrip()
+	{
+		when(itemManager.getItemPrice(ItemID.GRANITE_CANNONBALL)).thenReturn(0L);
+		ItemComposition c = mock(ItemComposition.class);
+		when(c.isTradeable()).thenReturn(false);
+		when(itemManager.getItemComposition(ItemID.GRANITE_CANNONBALL)).thenReturn(c);
+		Assert.assertFalse(ItemPricing.isUnpricedUntradeable(ItemID.GRANITE_CANNONBALL, itemManager));
+	}
+
+	@Test
+	public void derivedUntradeable_unpricedSource_fallsThrough()
+	{
+		when(itemManager.getItemPrice(ItemID.GRANITE_CANNONBALL)).thenReturn(0L);
+		when(itemManager.getItemPrice(ItemID.MCANNONBALL)).thenReturn(0L);
+		ItemComposition c = comp(0);
+		when(itemManager.getItemComposition(ItemID.GRANITE_CANNONBALL)).thenReturn(c);
+		ItemPricing.Priced priced = ItemPricing.priced(ItemID.GRANITE_CANNONBALL, itemManager);
+		Assert.assertEquals(0L, priced.price);
+		Assert.assertEquals(CoinFlowSession.TrackedItem.PriceBasis.UNPRICED, priced.basis);
+	}
+
+	@Test
 	public void priceOf_delegatesToPriced()
 	{
 		when(itemManager.getItemPrice(385)).thenReturn(1000L);

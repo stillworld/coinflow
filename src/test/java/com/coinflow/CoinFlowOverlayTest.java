@@ -12,6 +12,7 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import java.time.Duration;
+import java.time.MonthDay;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.components.ComponentConstants;
 import net.runelite.client.ui.overlay.components.LineComponent;
@@ -472,5 +473,18 @@ public class CoinFlowOverlayTest
 		Assert.assertEquals("Saradom...", CoinFlowOverlay.goalBarName("Saradomin Sword", true));
 		Assert.assertEquals("Short", CoinFlowOverlay.goalBarName("Short", true));
 		Assert.assertTrue(CoinFlowOverlay.goalBarName("AnExtremelyLongGoalNameIndeed", true).length() <= 10);
+	}
+
+	@Test
+	public void santaSeason_boundaries()
+	{
+		Assert.assertTrue(CoinFlowOverlay.santaSeason(MonthDay.of(12, 15)));
+		Assert.assertTrue(CoinFlowOverlay.santaSeason(MonthDay.of(12, 25)));
+		Assert.assertTrue(CoinFlowOverlay.santaSeason(MonthDay.of(12, 31)));
+		Assert.assertTrue(CoinFlowOverlay.santaSeason(MonthDay.of(1, 1)));
+		Assert.assertFalse(CoinFlowOverlay.santaSeason(MonthDay.of(1, 2)));
+		Assert.assertFalse(CoinFlowOverlay.santaSeason(MonthDay.of(12, 14)));
+		Assert.assertFalse(CoinFlowOverlay.santaSeason(MonthDay.of(1, 8)));
+		Assert.assertFalse(CoinFlowOverlay.santaSeason(MonthDay.of(7, 4)));
 	}
 }

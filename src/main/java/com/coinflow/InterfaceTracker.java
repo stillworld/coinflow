@@ -162,7 +162,8 @@ public class InterfaceTracker
 	static final Set<Integer> DEATH_RETRIEVAL_INTERFACES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
 		InterfaceID.GRAVESTONE_RETRIEVAL,
 		InterfaceID.GRAVESTONE_GENERIC,
-		InterfaceID.DEATH_OFFICE
+		InterfaceID.DEATH_OFFICE,
+		InterfaceID.DEATH_COFFER
 	)));
 
 	// ── Coin-shop interface IDs tracked as an open-shop state ────────────
