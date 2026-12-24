@@ -234,7 +234,7 @@ public class CoinFlowOverlay extends OverlayPanel
 				graphics.getFontMetrics(titleFont).stringWidth(titleText));
 			panelComponent.getChildren().add(
 				new FontTitleComponent(titleText, isIdle ? IDLE_COLOR : TITLE_COLOR, titleFont,
-					santaSeason() ? santaHatImage() : null));
+					config.santaHat() && santaSeason() ? santaHatImage() : null));
 		}
 
 		// ── Profit & Supplies (Dynamic Unified Display) ──────────────

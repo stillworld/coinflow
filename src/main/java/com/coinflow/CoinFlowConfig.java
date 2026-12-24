@@ -98,11 +98,23 @@ public interface CoinFlowConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "santaHat",
+		name = "Santa Hat",
+		description = "Show a festive santa hat on the overlay during the holiday season (Dec 15 - Jan 7)",
+		section = displaySection,
+		position = 3
+	)
+	default boolean santaHat()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "showItemBreakdown",
 		name = "Show Item Breakdown",
 		description = "Show per-item breakdown in the side panel",
 		section = displaySection,
-		position = 3
+		position = 4
 	)
 	default boolean showItemBreakdown()
 	{
@@ -114,7 +126,7 @@ public interface CoinFlowConfig extends Config
 		name = "Show Activity Timeline",
 		description = "Show per-activity segments (gp/hr, kills, cost per kill) in the side panel",
 		section = displaySection,
-		position = 4
+		position = 5
 	)
 	default boolean showTimeline()
 	{
@@ -126,7 +138,7 @@ public interface CoinFlowConfig extends Config
 		name = "Show Profit Sparkline",
 		description = "Draw a small cumulative profit line under Net Profit in the side panel (standard layout only)",
 		section = displaySection,
-		position = 5
+		position = 6
 	)
 	default boolean showSparkline()
 	{
@@ -138,7 +150,7 @@ public interface CoinFlowConfig extends Config
 		name = "Compact Mode",
 		description = "Display a streamlined, compact view in the side panel and shrink the overlay HUD",
 		section = displaySection,
-		position = 6
+		position = 7
 	)
 	default boolean compactMode()
 	{
@@ -150,7 +162,7 @@ public interface CoinFlowConfig extends Config
 		name = "Show Gold Drops",
 		description = "Display floating gold drops when gaining profit",
 		section = displaySection,
-		position = 7
+		position = 8
 	)
 	default boolean showGoldDrops()
 	{
@@ -181,7 +193,7 @@ public interface CoinFlowConfig extends Config
 		name = "Drop Position",
 		description = "Where to display floating gold drops on screen",
 		section = displaySection,
-		position = 8
+		position = 9
 	)
 	default GoldDropPosition goldDropPosition()
 	{
@@ -193,7 +205,7 @@ public interface CoinFlowConfig extends Config
 		name = "Min Gold Drop (GP)",
 		description = "Minimum GP value required to trigger an in-game gold drop (0 to show all)",
 		section = displaySection,
-		position = 9
+		position = 10
 	)
 	@Range(min = 0)
 	default int goldDropMinThreshold()
