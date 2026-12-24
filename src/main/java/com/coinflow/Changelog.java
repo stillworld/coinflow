@@ -28,6 +28,13 @@ final class Changelog
 
 	/** Newest release first. */
 	private static final List<Entry> ENTRIES = Collections.unmodifiableList(Arrays.asList(
+		new Entry("1.18.0",
+			"Fixed Death's coffer retrievals not recording recovered items or the "
+				+ "bank-paid fee when a grave expires",
+			"Cannonball conversions no longer charge upfront \u2014 granite ammo now "
+				+ "costs where it's actually fired",
+			"Session summary polish: potion dose variants merge into one row, and "
+				+ "Best earner stops crowning incidental fights"),
 		new Entry("1.17.1",
 			"Fixed the sidebar always showing v1.15.0 and the What's New card "
 				+ "never appearing"),
