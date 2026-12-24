@@ -17,7 +17,10 @@ import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -494,7 +497,7 @@ public class SessionSummaryDialog extends JDialog
 		revPanel.add(revTitle);
 		revPanel.add(Box.createVerticalStrut(6));
 
-		List<CoinFlowSession.TrackedItem> topGains = session.getSortedItems();
+		List<CoinFlowSession.TrackedItem> topGains = mergeNamedItems(session.getSortedItems());
 		if (topGains.isEmpty())
 		{
 			JLabel noneLabel = new JLabel("None recorded");
@@ -549,7 +552,7 @@ public class SessionSummaryDialog extends JDialog
 		}
 		else
 		{
-			List<CoinFlowSession.TrackedItem> topExpenses = session.getSortedExpenses();
+			List<CoinFlowSession.TrackedItem> topExpenses = mergeNamedItems(session.getSortedExpenses());
 			if (topExpenses.isEmpty())
 			{
 				JLabel noneLabel = new JLabel("None (Zero supply costs)");
@@ -755,6 +758,54 @@ public class SessionSummaryDialog extends JDialog
 			&& agg.totalTime.getSeconds() >= ActivityTimeline.MIN_RATE_SECONDS;
 	}
 
+	/**
+	 * Merges TrackedItems sharing a display name — fractional rows like
+	 * "Goading potion (dose)" are keyed per dose-variant id, so one potion
+	 * can otherwise claim every top-sink slot. Values, quantities and
+	 * provenance union via {@link CoinFlowSession.TrackedItem#merge};
+	 * the first-seen id stands for the icon. Output stays value-sorted.
+	 */
+	static List<CoinFlowSession.TrackedItem> mergeNamedItems(List<CoinFlowSession.TrackedItem> items)
+	{
+		Map<String, CoinFlowSession.TrackedItem> byName = new LinkedHashMap<>();
+		for (CoinFlowSession.TrackedItem item : items)
+		{
+			CoinFlowSession.TrackedItem existing = byName.get(item.getName());
+			byName.put(item.getName(), existing == null ? item : existing.merge(item));
+		}
+		List<CoinFlowSession.TrackedItem> merged = new ArrayList<>(byName.values());
+		merged.sort(Comparator.comparingLong(CoinFlowSession.TrackedItem::getTotalValue).reversed());
+		return merged;
+	}
+
+	/**
+	 * Best-earner pick for the takeaway: the highest sustained rate among
+	 * activities carrying a real share (≥25%) of the rate-eligible
+	 * positive net. Scattered micro-stints extrapolate to absurd gp/hr —
+	 * a few bursts of an incidental activity isn't the session's earner.
+	 */
+	static ActivityTimeline.Aggregate pickBestEarner(List<ActivityTimeline.Aggregate> aggregates, boolean includeAfk)
+	{
+		long positiveNet = 0;
+		for (ActivityTimeline.Aggregate agg : aggregates)
+		{
+			if (agg.net() > 0 && showsRate(agg))
+			{
+				positiveNet += agg.net();
+			}
+		}
+		ActivityTimeline.Aggregate best = null;
+		for (ActivityTimeline.Aggregate agg : aggregates)
+		{
+			if (agg.net() > 0 && agg.net() * 4 >= positiveNet && showsRate(agg)
+				&& (best == null || agg.gpPerHour(includeAfk) > best.gpPerHour(includeAfk)))
+			{
+				best = agg;
+			}
+		}
+		return best;
+	}
+
 	/** Hover detail for activity rows — the one-line row can clip when the label and figures are long. */
 	private static String activityTooltip(ActivityTimeline.Aggregate agg, boolean includeAfk, int sharePct, long net)
 	{
@@ -827,25 +878,14 @@ public class SessionSummaryDialog extends JDialog
 		{
 			long totalMillis = Math.max(1, totalTime.toMillis());
 			ActivityTimeline.Aggregate banking = null;
-			ActivityTimeline.Aggregate best = null;
 			for (ActivityTimeline.Aggregate agg : aggregates)
 			{
-				if (agg.kind == ActivityTimeline.Kind.CORRECTION)
-				{
-					continue;
-				}
 				if (agg.kind == ActivityTimeline.Kind.BANKING)
 				{
 					banking = agg;
 				}
-				// Best earner = best sustained rate: needs a real profit and
-				// enough duration that the hourly extrapolation is meaningful.
-				if (agg.net() > 0 && showsRate(agg)
-					&& (best == null || agg.gpPerHour(includeAfk) > best.gpPerHour(includeAfk)))
-				{
-					best = agg;
-				}
 			}
+			ActivityTimeline.Aggregate best = pickBestEarner(aggregates, includeAfk);
 			int bankingPct = banking != null ? (int) ((banking.totalTime.toMillis() * 100) / totalMillis) : 0;
 			String bestPart = best != null
 				? String.format(" Best earner: %s at %s gp/hr.",

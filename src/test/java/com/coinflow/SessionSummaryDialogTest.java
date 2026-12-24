@@ -2,8 +2,10 @@ package com.coinflow;
 
 import java.awt.GraphicsEnvironment;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -18,6 +20,96 @@ public class SessionSummaryDialogTest
 	private static void assumeHeaded()
 	{
 		Assume.assumeFalse(GraphicsEnvironment.isHeadless());
+	}
+
+	private static ActivityTimeline.Aggregate agg(ActivityTimeline.Kind kind, String label,
+		long totalSeconds, long gross, long expenses)
+	{
+		ActivityTimeline.Aggregate a = new ActivityTimeline.Aggregate(kind, label);
+		a.totalTime = Duration.ofSeconds(totalSeconds);
+		a.activeTime = a.totalTime;
+		a.gross = gross;
+		a.expenses = expenses;
+		return a;
+	}
+
+	@Test
+	public void mergeNamedItems_combinesDoseVariantRows()
+	{
+		// Fractional "(dose)" rows are keyed per potion-variant id — the
+		// same goading potion otherwise occupies every top-sink slot.
+		List<CoinFlowSession.TrackedItem> expenses = Arrays.asList(
+			new CoinFlowSession.TrackedItem(100, "Goading potion (dose)", 2, 10_099L),
+			new CoinFlowSession.TrackedItem(101, "Goading potion (dose)", 2, 9_602L),
+			new CoinFlowSession.TrackedItem(102, "Goading potion (dose)", 1, 9_981L),
+			new CoinFlowSession.TrackedItem(200, "Prayer potion (dose)", 3, 2_400L));
+
+		List<CoinFlowSession.TrackedItem> merged = SessionSummaryDialog.mergeNamedItems(expenses);
+
+		Assert.assertEquals(2, merged.size());
+		Assert.assertEquals("Goading potion (dose)", merged.get(0).getName());
+		Assert.assertEquals(5, merged.get(0).getQuantity());
+		Assert.assertEquals(20_198L + 19_204L + 9_981L, merged.get(0).getTotalValue());
+		Assert.assertEquals("Prayer potion (dose)", merged.get(1).getName());
+	}
+
+	@Test
+	public void mergeNamedItems_distinctNamesUnchanged()
+	{
+		List<CoinFlowSession.TrackedItem> items = Arrays.asList(
+			new CoinFlowSession.TrackedItem(1, "Coins", 100, 1L),
+			new CoinFlowSession.TrackedItem(2, "Shark", 5, 800L));
+
+		List<CoinFlowSession.TrackedItem> merged = SessionSummaryDialog.mergeNamedItems(items);
+
+		Assert.assertEquals(2, merged.size());
+		Assert.assertEquals("Shark", merged.get(0).getName());
+	}
+
+	@Test
+	public void pickBestEarner_requiresMeaningfulNetShare()
+	{
+		// Scattered jelly stints out-rate the dust-devil task on gp/hr
+		// (~889k vs ~421k) but carry under a quarter of session net — the
+		// extrapolation must not steal the takeaway.
+		ActivityTimeline.Aggregate devils =
+			agg(ActivityTimeline.Kind.COMBAT, "Dust devil", 2458, 356_001, 68_187);
+		ActivityTimeline.Aggregate jelly =
+			agg(ActivityTimeline.Kind.COMBAT, "Warped Jelly", 262, 64_691, 0);
+
+		ActivityTimeline.Aggregate best =
+			SessionSummaryDialog.pickBestEarner(Arrays.asList(devils, jelly), false);
+
+		Assert.assertSame(devils, best);
+	}
+
+	@Test
+	public void pickBestEarner_rateDecidesAmongMaterialActivities()
+	{
+		// Two substantial earners: the better sustained rate still wins.
+		ActivityTimeline.Aggregate slow =
+			agg(ActivityTimeline.Kind.COMBAT, "Dust devil", 2400, 300_000, 0);
+		ActivityTimeline.Aggregate fast =
+			agg(ActivityTimeline.Kind.COMBAT, "Warped Jelly", 1500, 240_000, 0);
+
+		ActivityTimeline.Aggregate best =
+			SessionSummaryDialog.pickBestEarner(Arrays.asList(slow, fast), false);
+
+		Assert.assertSame(fast, best);
+	}
+
+	@Test
+	public void pickBestEarner_skipsHiddenRateKinds()
+	{
+		ActivityTimeline.Aggregate bank =
+			agg(ActivityTimeline.Kind.BANKING, "Banking", 3600, 500_000, 0);
+		ActivityTimeline.Aggregate combat =
+			agg(ActivityTimeline.Kind.COMBAT, "Dust devil", 1200, 100_000, 0);
+
+		ActivityTimeline.Aggregate best =
+			SessionSummaryDialog.pickBestEarner(Arrays.asList(bank, combat), false);
+
+		Assert.assertSame(combat, best);
 	}
 
 	@Test
